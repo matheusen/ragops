@@ -7,8 +7,9 @@ export default function IngestPage() {
   return (
     <main className="page">
       <PageHeader
-        title="Knowledge Ingest"
-        subtitle="Faça upload de livros e PDFs para construir sua base de conhecimento no Qdrant"
+        eyebrow="Base de conhecimento"
+        title="Adicionar livros"
+        description="Envie PDFs, TXT ou Markdown. Cada arquivo é indexado em segundo plano e, ao terminar, abre no leitor já conectado aos outros livros da base."
       />
       <IngestPanel />
     </main>

@@ -1,7 +1,18 @@
 # ── Local articles / research material ────────────────────────────────────────
 artigos medium/
 src/data/knowledge/
-results/
+/data/knowledge/
+# Ancorado na raiz: sem a "/" inicial, `results/` também ignorava dashboard/app/results/
+/results/
+/results_health/
+
+# ── Runtime / logs / temporários ──────────────────────────────────────────────
+*.log
+/.tmp/
+/tmp/
+/tmp_*.txt
+data/checkpoints/*.pkl
+*.tsbuildinfo
 
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
@@ -22,13 +33,21 @@ build/
 *.local
 
 # ── Google / service account credentials ─────────────────────────────────────
-*.json
-!examples/**/*.json
-!data/**/*.json
-!prompts/**/*.json
+# (antes era *.json, que ignorava todo JSON novo do projeto — inclusive datasets)
+*credentials*.json
+*service-account*.json
+*service_account*.json
+client_secret*.json
+gcp-key*.json
+*-sa-key.json
 
 # ── OS / editor ───────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 *.swp
 *.swo
+
+# ── Caches de ferramentas ─────────────────────────────────────────────────────
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/

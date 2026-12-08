@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -62,6 +64,13 @@ class Settings(BaseSettings):
     openai_embedding_model: str = Field(default="text-embedding-3-large", alias="OPENAI_EMBEDDING_MODEL")
     gemini_embedding_model: str = Field(default="gemini-embedding-001", alias="GEMINI_EMBEDDING_MODEL")
     embedding_dimension: int = Field(default=1536, alias="EMBEDDING_DIMENSION")
+    # auto | ollama | openai | gemini | local
+    #   auto  -> openai/gemini (se permitidos e com credencial) -> ollama (se o modelo existir) -> local
+    #   local -> hashing lexical (NAO e semantico; so para testes/offline)
+    embedding_provider: str = Field(default="auto", alias="EMBEDDING_PROVIDER")
+    # Modelo de embedding local via Ollama. bge-m3 e multilingue (PT/EN) e roda em CPU/GPU.
+    ollama_embedding_model: str = Field(default="bge-m3", alias="OLLAMA_EMBEDDING_MODEL")
+    embedding_batch_size: int = Field(default=32, alias="EMBEDDING_BATCH_SIZE")
     gcp_project_id: str | None = Field(default=None, alias="GCP_PROJECT_ID")
     gcp_location: str = Field(default="us-central1", alias="GCP_LOCATION")
     google_application_credentials: str | None = Field(default=None, alias="GOOGLE_APPLICATION_CREDENTIALS")
@@ -139,6 +148,27 @@ class Settings(BaseSettings):
     # Se ENABLE_IMAGE_DESCRIPTION=true, chama Gemini para descrever cada imagem (custo extra).
     enable_pdf_image_extraction: bool = Field(default=False, alias="ENABLE_PDF_IMAGE_EXTRACTION")
     enable_image_description: bool = Field(default=False, alias="ENABLE_IMAGE_DESCRIPTION")
+    # Filtros para nao indexar icones/logos e nao gastar uma chamada de visao por enfeite.
+    pdf_image_min_bytes: int = Field(default=8000, alias="PDF_IMAGE_MIN_BYTES")
+    pdf_image_min_side: int = Field(default=120, alias="PDF_IMAGE_MIN_SIDE")
+    max_pdf_images_per_doc: int = Field(default=80, alias="MAX_PDF_IMAGES_PER_DOC")
+    max_image_descriptions_per_doc: int = Field(default=30, alias="MAX_IMAGE_DESCRIPTIONS_PER_DOC")
+
+    # Base de conhecimento (livros / artigos)
+    knowledge_dir: Path = Field(default=PROJECT_ROOT / "data/knowledge", alias="KNOWLEDGE_DIR")
+    knowledge_collections_raw: str = Field(default="articles,books", alias="KNOWLEDGE_COLLECTIONS")
+    knowledge_upload_collection: str = Field(default="books", alias="KNOWLEDGE_UPLOAD_COLLECTION")
+    # heuristic | cross-encoder | off
+    knowledge_reranker: str = Field(default="heuristic", alias="KNOWLEDGE_RERANKER")
+    knowledge_max_upload_mb: int = Field(default=300, alias="KNOWLEDGE_MAX_UPLOAD_MB")
+    article_chunk_max_chars: int = Field(default=1200, alias="ARTICLE_CHUNK_MAX_CHARS")
+    article_chunk_overlap_chars: int = Field(default=180, alias="ARTICLE_CHUNK_OVERLAP_CHARS")
+    # Pastas permitidas para POST /articles/ingest (separadas por virgula). Vazio = qualquer pasta,
+    # mas apenas arquivos .pdf/.txt/.md.
+    article_ingest_allowed_roots_raw: str = Field(default="", alias="ARTICLE_INGEST_ALLOWED_ROOTS")
+
+    # Token opcional da API. Se definido, toda rota em API_PREFIX exige X-API-Key ou Bearer.
+    api_auth_token: str | None = Field(default=None, alias="API_AUTH_TOKEN")
 
     # Translation providers
     deepl_api_key: str | None = Field(default=None, alias="DEEPL_API_KEY")
@@ -193,6 +223,26 @@ class Settings(BaseSettings):
             for item in self.multi_tenant_article_collections_raw.split(",")
             if item.strip()
         }
+
+    def knowledge_collections(self) -> list[str]:
+        collections = [
+            item.strip()
+            for item in self.knowledge_collections_raw.split(",")
+            if item.strip()
+        ]
+        return list(dict.fromkeys(collections)) or ["articles", "books"]
+
+    def article_ingest_allowed_roots(self) -> list[Path]:
+        roots: list[Path] = []
+        for item in self.article_ingest_allowed_roots_raw.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            root = Path(item)
+            if not root.is_absolute():
+                root = PROJECT_ROOT / root
+            roots.append(root.resolve())
+        return roots
 
     def article_collection_requires_tenant(self, collection: str | None) -> bool:
         if not self.strict_article_tenant_isolation:
@@ -257,21 +307,45 @@ def _load_settings() -> Settings:
     return Settings.model_validate(merged)
 
 
+# get_settings() roda em toda request (Depends). Antes, cada chamada abria um MongoClient novo
+# para ler os overrides — e, com o Mongo fora do ar, esperava 500 ms. Agora o cliente é
+# reaproveitado e o resultado fica em cache por alguns segundos (falha: um pouco mais).
+_OVERRIDES_TTL_SECONDS = 5.0
+_OVERRIDES_FAILURE_TTL_SECONDS = 30.0
+_overrides_lock = threading.Lock()
+_overrides_cache: dict[str, tuple[float, dict[str, str]]] = {}
+_mongo_clients: dict[str, object] = {}
+
+
 def _read_mongo_settings_overrides() -> dict[str, str]:
     uri = _resolve_mongodb_uri()
     if not uri or MongoClient is None:
         return {}
 
+    now = time.monotonic()
+    with _overrides_lock:
+        cached = _overrides_cache.get(uri)
+        if cached and cached[0] > now:
+            return dict(cached[1])
+
+    overrides: dict[str, str] = {}
+    ttl = _OVERRIDES_TTL_SECONDS
     try:
-        with MongoClient(uri, serverSelectionTimeoutMS=500) as client:
-            docs = client[MONGODB_DB_NAME][MONGODB_SETTINGS_COLLECTION].find({})
-            return {
-                str(doc["_id"]): str(doc.get("value", ""))
-                for doc in docs
-                if "_id" in doc
-            }
+        client = _mongo_clients.get(uri)
+        if client is None:
+            client = MongoClient(uri, serverSelectionTimeoutMS=500)
+            _mongo_clients[uri] = client
+        docs = client[MONGODB_DB_NAME][MONGODB_SETTINGS_COLLECTION].find({})
+        overrides = {
+            str(doc["_id"]): str(doc.get("value", ""))
+            for doc in docs
+            if "_id" in doc
+        }
     except PyMongoError:
-        return {}
+        ttl = _OVERRIDES_FAILURE_TTL_SECONDS
+    with _overrides_lock:
+        _overrides_cache[uri] = (now + ttl, overrides)
+    return dict(overrides)
 
 
 def _resolve_mongodb_uri() -> str:

@@ -1,23 +1,39 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+import hmac
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from jira_issue_rag.api.routes import router
 from jira_issue_rag.core.config import get_settings
+from jira_issue_rag.infra.embeddings import EmbeddingError
 
 settings = get_settings()
 
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    from jira_issue_rag.roadmap.linkedin_scheduler import load_crons_from_db
+
+    load_crons_from_db()
+    yield
+
+
 app = FastAPI(
+    lifespan=_lifespan,
     title=settings.app_name,
     version="1.0.0",
     description=(
-        "## Jira Issue Validation RAG\n\n"
-        "Pipeline de validação de issues Jira orientado a evidências. "
-        "Combina recuperação vetorial (Qdrant), grafo de conhecimento (Neo4j), "
-        "reranking semântico e um juiz LLM modular para classificar bugs, "
-        "verificar completude e avaliar prontidão para desenvolvimento.\n\n"
+        "## RAG Ops\n\n"
+        "Duas frentes na mesma API:\n\n"
+        "- **Base de conhecimento** (livros e artigos): ingestão de PDFs, busca híbrida, perguntas com "
+        "citações, leitor com trechos conectados entre livros e mindmap.\n"
+        "- **Validação de issues do Jira**: pipeline orientado a evidências com recuperação vetorial (Qdrant), "
+        "grafo (Neo4j), reranking e um juiz LLM para classificar bugs e avaliar prontidão.\n\n"
         "### Providers suportados\n"
         "| Provider | Requer API key | Funciona em CONFIDENTIALITY_MODE |\n"
         "|----------|---------------|----------------------------------|\n"
@@ -57,8 +73,43 @@ app = FastAPI(
             "name": "evaluation",
             "description": "Avaliação de qualidade: golden dataset, comparação de cenários e replay de auditorias salvas.",
         },
+        {
+            "name": "knowledge",
+            "description": "Base de conhecimento: upload, busca, perguntas, leitor, conexões entre livros e mindmap.",
+        },
+        {
+            "name": "articles",
+            "description": "API de artigos por coleção (ingestão, busca, benchmark e relacionados).",
+        },
     ],
 )
+
+
+async def _require_api_token(request: Request, call_next):
+    """Se API_AUTH_TOKEN estiver definido, exige X-API-Key (ou Authorization: Bearer) nas rotas da API.
+
+    O dashboard envia o token pelo proxy server-side (BACKEND_API_TOKEN), sem expô-lo ao navegador.
+    """
+    token = settings.api_auth_token
+    path = request.url.path
+    if (
+        token
+        and request.method != "OPTIONS"
+        and path.startswith(settings.api_prefix)
+        and path != f"{settings.api_prefix}/health"
+    ):
+        provided = request.headers.get("x-api-key", "")
+        authorization = request.headers.get("authorization", "")
+        if not provided and authorization.lower().startswith("bearer "):
+            provided = authorization[7:].strip()
+        if not hmac.compare_digest(provided.encode(), token.encode()):
+            return JSONResponse(status_code=401, content={"detail": "Token da API ausente ou inválido."})
+    return await call_next(request)
+
+
+# Ordem importa: o último middleware adicionado é o mais externo. CORS fica por fora
+# para que até as respostas 401 tenham os cabeçalhos CORS.
+app.add_middleware(BaseHTTPMiddleware, dispatch=_require_api_token)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins(),
@@ -69,7 +120,9 @@ app.add_middleware(
 app.include_router(router, prefix=settings.api_prefix)
 
 
-@app.on_event("startup")
-def _startup_linkedin_scheduler():
-    from jira_issue_rag.services.linkedin_scheduler import load_crons_from_db
-    load_crons_from_db()
+@app.exception_handler(EmbeddingError)
+async def _embedding_error_handler(_request: Request, exc: EmbeddingError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"Serviço de embeddings indisponível: {exc}"},
+    )

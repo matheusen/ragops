@@ -1640,7 +1640,7 @@ function KbPanel({ query, topicId, topicTitle, topicData, roadmapId, provider, o
                   <span className="kb-chunk__book">{chunk.title}</span>
                   {chunk.page_number && <span className="kb-chunk__page">pág {chunk.page_number}</span>}
                   {chunk.section_title && <span className="kb-chunk__section">{chunk.section_title}</span>}
-                  {chunk.minio_key && (
+                  {chunk.doc_id && (
                     <button
                       type="button"
                       title="Abrir PDF no ponto exato"
