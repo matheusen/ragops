@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { getApiBase } from "@/lib/api-base";
+import { readerHref } from "@/lib/knowledge";
+import "@/app/knowledge.css";
 
 interface IngestResult {
   doc_id: string;
@@ -10,19 +13,46 @@ interface IngestResult {
   chunks_indexed: number;
   topics: string[];
   ok: boolean;
-  error?: string;
+  error?: string | null;
   warnings?: string[];
+  embedding_model?: string | null;
+}
+
+interface UploadJob {
+  job_id: string;
+  status: "queued" | "running" | "done" | "error";
+  results: IngestResult[];
+  error?: string | null;
+  current_file?: string | null;
 }
 
 interface FileItem {
   file: File;
   id: string;
-  status: "pending" | "uploading" | "done" | "error";
+  status: "pending" | "uploading" | "processing" | "done" | "error";
   result?: IngestResult;
   error?: string;
 }
 
 const API_BASE = getApiBase();
+const POLL_MS = 2000;
+
+const COLLECTIONS = [
+  { id: "books", label: "Livros" },
+  { id: "articles", label: "Artigos" },
+];
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function errorDetail(response: Response): Promise<string> {
+  try {
+    const body = await response.json();
+    if (body?.detail) return typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+  } catch {
+    // corpo não é JSON
+  }
+  return `HTTP ${response.status}`;
+}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -34,6 +64,7 @@ export function IngestPanel() {
   const [files, setFiles] = useState<FileItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [collection, setCollection] = useState("books");
   const inputRef = useRef<HTMLInputElement>(null);
 
   const addFiles = useCallback((newFiles: FileList | null) => {
@@ -71,46 +102,52 @@ export function IngestPanel() {
     setFiles((prev) => prev.filter((f) => f.id !== id));
   };
 
-  const uploadItems = async (items: FileItem[]) => {
-    for (const item of items) {
-      setFiles((prev) =>
-        prev.map((f) => (f.id === item.id ? { ...f, status: "uploading" } : f))
-      );
+  const updateItem = (id: string, patch: Partial<FileItem>) => {
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  };
 
+  // Acompanha um job até terminar. A ingestão roda no backend, em segundo plano
+  // (um arquivo por vez); a requisição de upload só salva o arquivo e volta na hora.
+  const waitForJob = async (item: FileItem, jobId: string) => {
+    try {
+      for (;;) {
+        await sleep(POLL_MS);
+        const res = await fetch(`${API_BASE}/knowledge/upload-jobs/${jobId}`);
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const job: UploadJob = await res.json();
+        if (job.status === "queued" || job.status === "running") continue;
+        const result = job.results[0];
+        if (!result) throw new Error(job.error || "O job terminou sem resultado.");
+        updateItem(item.id, {
+          status: result.ok ? "done" : "error",
+          result,
+          error: result.error ?? undefined,
+        });
+        return;
+      }
+    } catch (err: unknown) {
+      updateItem(item.id, { status: "error", error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const uploadItems = async (items: FileItem[]) => {
+    const pending: Promise<void>[] = [];
+    for (const item of items) {
+      updateItem(item.id, { status: "uploading" });
       const formData = new FormData();
       formData.append("files", item.file);
-
+      formData.append("collection", collection);
       try {
-        const res = await fetch(`${API_BASE}/knowledge/upload`, {
-          method: "POST",
-          body: formData,
-        });
-
-        if (!res.ok) {
-          const txt = await res.text();
-          throw new Error(txt || `HTTP ${res.status}`);
-        }
-
-        const data: IngestResult[] = await res.json();
-        const result = data[0];
-
-        setFiles((prev) =>
-          prev.map((f) =>
-            f.id === item.id
-              ? { ...f, status: result.ok ? "done" : "error", result, error: result.error }
-              : f
-          )
-        );
+        const res = await fetch(`${API_BASE}/knowledge/upload-jobs`, { method: "POST", body: formData });
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const job: UploadJob = await res.json();
+        updateItem(item.id, { status: "processing" });
+        pending.push(waitForJob(item, job.job_id));
       } catch (err: unknown) {
-        setFiles((prev) =>
-          prev.map((f) =>
-            f.id === item.id
-              ? { ...f, status: "error", error: err instanceof Error ? err.message : String(err) }
-              : f
-          )
-        );
+        updateItem(item.id, { status: "error", error: err instanceof Error ? err.message : String(err) });
       }
     }
+    await Promise.all(pending);
   };
 
   const retryFailed = async () => {
@@ -186,6 +223,17 @@ export function IngestPanel() {
               {errorCount > 0 && <span className="ingest__badge ingest__badge--err">{errorCount} com erro</span>}
             </span>
             <div className="ingest__list-actions">
+              <select
+                className="ingest__collection"
+                value={collection}
+                onChange={(e) => setCollection(e.target.value)}
+                disabled={uploading}
+                title="Coleção onde os arquivos serão indexados"
+              >
+                {COLLECTIONS.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
+              </select>
               {doneCount > 0 && (
                 <button type="button" className="btn btn--ghost btn--sm" onClick={clearDone}>
                   Limpar concluídos
@@ -217,7 +265,7 @@ export function IngestPanel() {
                       <polyline points="14 2 14 8 20 8" />
                     </svg>
                   )}
-                  {item.status === "uploading" && (
+                  {(item.status === "uploading" || item.status === "processing") && (
                     <div className="ingest__spinner" />
                   )}
                   {item.status === "done" && (
@@ -238,18 +286,30 @@ export function IngestPanel() {
                   <span className="ingest__item-name">{item.file.name}</span>
                   <span className="ingest__item-meta">
                     {formatBytes(item.file.size)}
+                    {item.status === "uploading" && " · enviando…"}
+                    {item.status === "processing" && " · indexando (extração, embeddings)…"}
                     {item.result && (
                       <>
-                        {" · "}{item.result.chunks_indexed} chunks
+                        {" · "}{item.result.chunks_indexed} {item.result.chunks_indexed === 1 ? "trecho" : "trechos"}
                         {item.result.topics.length > 0 && (
                           <> · {item.result.topics.slice(0, 3).join(", ")}{item.result.topics.length > 3 ? "…" : ""}</>
                         )}
                       </>
                     )}
                     {item.error && <span className="ingest__item-error"> · {item.error}</span>}
+                    {item.result?.ok && (item.result.warnings?.length ?? 0) > 0 && (
+                      <span className="ingest__item-warning" title={item.result.warnings!.join("\n")}>
+                        {" · "}⚠ {item.result.warnings![0]}
+                      </span>
+                    )}
                   </span>
                 </div>
 
+                {item.status === "done" && item.result?.ok && item.result.doc_id && (
+                  <Link className="kb-btn kb-btn--ghost kb-btn--sm" href={readerHref(item.result.doc_id)} title="Abrir no leitor, com as conexões com os outros livros">
+                    Abrir no leitor
+                  </Link>
+                )}
                 {item.status === "pending" && (
                   <button
                     type="button"
@@ -289,22 +349,22 @@ export function IngestPanel() {
           <div className="ingest__tip">
             <span className="ingest__tip-icon">⚡</span>
             <div>
-              <strong>Chunking semântico</strong>
-              <p>Cada PDF é dividido por parágrafos/seções com embeddings densos + BM25 esparso para busca híbrida.</p>
+              <strong>Chunking por seção</strong>
+              <p>Cabeçalhos, rodapés, marcas d&apos;água e números de página saem; os trechos seguem os títulos do livro e atravessam páginas. Bibliografia é marcada à parte para não poluir buscas e conexões.</p>
             </div>
           </div>
           <div className="ingest__tip">
             <span className="ingest__tip-icon">🔗</span>
             <div>
-              <strong>Linkagem por tópicos</strong>
-              <p>Tópicos são extraídos automaticamente de cada documento. Docs com tópicos em comum são ligados no mindmap.</p>
+              <strong>Conexões entre livros</strong>
+              <p>Cada trecho é comparado com os outros livros pelo significado (vetores). O leitor mostra onde o mesmo assunto aparece neste e nos outros livros, e o mapa liga os livros com as passagens em comum.</p>
             </div>
           </div>
           <div className="ingest__tip">
             <span className="ingest__tip-icon">🗺️</span>
             <div>
-              <strong>Pronto para Roadmap</strong>
-              <p>Após o ingest, vá para Mindmap para visualizar conexões ou Roadmap para gerar um plano de estudos com LLM.</p>
+              <strong>Pronto para ler</strong>
+              <p>Abra o livro no leitor (PDF na página certa + conexões), pesquise na Biblioteca ou gere um plano de estudos no Roadmap.</p>
             </div>
           </div>
         </div>
@@ -351,7 +411,12 @@ export function IngestPanel() {
           transition: background 100ms;
         }
         .ingest__item:last-child { border-bottom: none; }
-        .ingest__item--uploading { background: var(--primary-soft); }
+        .ingest__item--uploading, .ingest__item--processing { background: var(--primary-soft); }
+        .ingest__item-warning { color: var(--warning, #b45309); }
+        .ingest__collection {
+          font-size: .8rem; padding: .3rem .5rem; border-radius: var(--radius-sm);
+          border: 1px solid var(--border); background: var(--surface); color: var(--text);
+        }
         .ingest__item--done { opacity: .7; }
         .ingest__item--error { background: var(--danger-soft); }
 

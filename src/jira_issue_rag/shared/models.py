@@ -512,6 +512,8 @@ class ArticleIngestResponse(BaseModel):
     ok: bool = True
     error: str | None = None
     minio_key: str | None = None  # chave S3 do PDF original no MinIO
+    embedding_model: str | None = None  # ex.: "ollama:bge-m3" — gravado em cada ponto
+    images_indexed: int = 0
 
 
 class ArticleSearchRequest(BaseModel):
@@ -579,6 +581,8 @@ class ArticleSearchResult(BaseModel):
     evidence_paths: list[ArticleEvidencePath] = Field(default_factory=list)
     image_path: str | None = None
     minio_key: str | None = None  # chave S3 do PDF original no MinIO
+    embedding_model: str | None = None
+    dense_score: float | None = None  # cosseno bruto do vetor denso (sinal absoluto de relevância)
 
 
 class ArticleRelatedRequest(BaseModel):
@@ -677,19 +681,33 @@ class ArticleRetrievalEvaluationResponse(BaseModel):
 # Knowledge base — grafo e roadmap
 # ---------------------------------------------------------------------------
 
+class KnowledgeSection(BaseModel):
+    """Seção de um documento (capítulo/subseção ou faixa de páginas) para o mindmap."""
+    title: str
+    page_start: int | None = None
+    page_end: int | None = None
+    chunk_count: int = 0
+    topics: list[str] = Field(default_factory=list)
+    synthetic: bool = False  # True = agrupado por páginas porque não havia títulos detectados
+
+
 class KnowledgeDocNode(BaseModel):
     doc_id: str
     title: str
-    topics: list[str] = Field(default_factory=list)
+    topics: list[str] = Field(default_factory=list)  # top tópicos por TF-IDF (máx. ~12)
     chunk_count: int = 0
     source_path: str = ""
     minio_key: str | None = None  # chave S3 do PDF original no MinIO
+    collection: str = "articles"
+    page_count: int | None = None
+    sections: list[KnowledgeSection] = Field(default_factory=list)
+    has_file: bool = False  # o original (PDF/TXT) pode ser aberto no leitor
 
 
 class KnowledgeGraphEdge(BaseModel):
     source: str
     target: str
-    weight: float = 0.0
+    weight: float = 0.0  # similaridade de cosseno entre os perfis TF-IDF dos documentos
     shared_topics: list[str] = Field(default_factory=list)
 
 
@@ -697,6 +715,22 @@ class KnowledgeGraphResponse(BaseModel):
     nodes: list[KnowledgeDocNode] = Field(default_factory=list)
     edges: list[KnowledgeGraphEdge] = Field(default_factory=list)
     topic_clusters: dict[str, list[str]] = Field(default_factory=dict)
+    generated_at: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class KnowledgeUploadJob(BaseModel):
+    job_id: str
+    status: str = "queued"  # queued | running | done | error
+    collection: str = "books"
+    files: list[str] = Field(default_factory=list)
+    total: int = 0
+    completed: int = 0
+    current_file: str | None = None
+    results: list[ArticleIngestResponse] = Field(default_factory=list)
+    error: str | None = None
+    created_at: str = ""
+    updated_at: str = ""
 
 
 class PdfPresignedResponse(BaseModel):
@@ -784,6 +818,8 @@ class KnowledgeChunkResult(BaseModel):
     topics: list[str] = Field(default_factory=list)
     minio_key: str | None = None  # chave S3 do PDF original no MinIO
     chunk_id: str | None = None   # ID do chunk no Qdrant
+    page_span: str | None = None  # "12" ou "12-13" quando o trecho atravessa páginas
+    collection: str | None = None
 
 
 class KnowledgeSearchResponse(BaseModel):
@@ -795,6 +831,10 @@ class KnowledgeAskRequest(BaseModel):
     query: str
     provider: str = "gemini"
     top_k: int = Field(default=12, ge=1, le=50)
+    doc_ids: list[str] = Field(
+        default_factory=list,
+        description="Restringe a pergunta a estes documentos (vazio = toda a base).",
+    )
 
 
 class KnowledgeAskResponse(BaseModel):
@@ -803,3 +843,97 @@ class KnowledgeAskResponse(BaseModel):
     sources: list[KnowledgeChunkResult]
     provider: str
     model: str
+    documents_consulted: int = 0  # quantos livros/artigos diferentes entraram no contexto
+
+
+# ── Conexões entre trechos e livros (leitor e mindmap) ──────────────────────
+
+class KnowledgePassage(BaseModel):
+    """Um trecho indexado, com o que o leitor precisa para abrir o PDF na página certa."""
+    chunk_id: str
+    doc_id: str
+    title: str = ""
+    collection: str | None = None
+    chunk_index: int = 0
+    chunk_kind: str = "text"
+    page_number: int | None = None
+    page_span: str | None = None
+    section_title: str | None = None
+    snippet: str = ""
+    content: str | None = None  # texto completo, só quando pedido (trecho de origem)
+    score: float | None = None  # cosseno bruto do vetor denso
+    strength: float | None = None  # 0..1, calibrado pelo modelo de embedding
+    shared_terms: list[str] = Field(default_factory=list)
+
+
+class KnowledgeReference(BaseModel):
+    """Referência explícita no texto ("ver Capítulo 5", "Figura 3.2") resolvida para um trecho do mesmo livro."""
+    label: str
+    kind: str  # chapter | section | figure | table
+    target: KnowledgePassage
+
+
+class RelatedPassagesResponse(BaseModel):
+    source: KnowledgePassage
+    previous_chunk_id: str | None = None
+    next_chunk_id: str | None = None
+    references: list[KnowledgeReference] = Field(default_factory=list)
+    same_document: list[KnowledgePassage] = Field(default_factory=list)
+    other_documents: list[KnowledgePassage] = Field(default_factory=list)
+    embedding_model: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class KnowledgeBridge(BaseModel):
+    """Par de trechos que tratam do mesmo assunto (em livros diferentes ou em partes distantes do mesmo livro)."""
+    source: KnowledgePassage
+    target: KnowledgePassage
+    strength: float
+    shared_terms: list[str] = Field(default_factory=list)
+
+
+class KnowledgeDocumentLink(BaseModel):
+    doc_id: str
+    title: str
+    collection: str | None = None
+    strength: float  # qualidade média das correspondências × raiz da cobertura
+    match_count: int  # trechos do documento de origem com correspondência neste
+    bridges: list[KnowledgeBridge] = Field(default_factory=list)
+
+
+class DocumentConnectionsResponse(BaseModel):
+    doc_id: str
+    title: str
+    sampled_passages: int = 0
+    documents: list[KnowledgeDocumentLink] = Field(default_factory=list)
+    internal: list[KnowledgeBridge] = Field(default_factory=list)  # o livro retoma o assunto em outro ponto
+    embedding_model: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class KnowledgeBridgeEdge(BaseModel):
+    source: str
+    target: str
+    strength: float
+    match_count: int
+    bridges: list[KnowledgeBridge] = Field(default_factory=list)
+
+
+class KnowledgeBridgesResponse(BaseModel):
+    edges: list[KnowledgeBridgeEdge] = Field(default_factory=list)
+    generated_at: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class KnowledgeDocumentDetail(BaseModel):
+    doc_id: str
+    title: str
+    collection: str | None = None
+    source_type: str | None = None  # pdf | txt | md
+    page_count: int | None = None
+    chunk_count: int = 0
+    topics: list[str] = Field(default_factory=list)
+    sections: list[KnowledgeSection] = Field(default_factory=list)
+    passages: list[KnowledgePassage] = Field(default_factory=list)  # na ordem do documento, com prévia
+    has_file: bool = False
+    embedding_model: str | None = None

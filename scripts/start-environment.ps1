@@ -172,6 +172,11 @@ if (-not $SkipDashboard) {
             -Label "Installing dashboard dependencies"
     }
 
+    # O proxy do dashboard (app/api/backend) fala com a API nesta porta. Um BACKEND_URL já definido no ambiente é mantido.
+    if (-not $env:BACKEND_URL) {
+        $env:BACKEND_URL = "http://localhost:$ApiPort"
+    }
+
     Start-ManagedProcess `
         -Name "dashboard-$DashboardPort" `
         -FilePath $npmCmd.Source `

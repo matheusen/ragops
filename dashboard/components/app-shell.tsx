@@ -117,8 +117,20 @@ const navItems = [
     ),
   },
   {
+    href: "/knowledge",
+    label: "Biblioteca",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 016.5 17H20" />
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" />
+        <line x1="9" y1="7" x2="16" y2="7" />
+        <line x1="9" y1="11" x2="14" y2="11" />
+      </svg>
+    ),
+  },
+  {
     href: "/ingest",
-    label: "Ingest",
+    label: "Adicionar livros",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
@@ -146,7 +158,7 @@ const navItems = [
   },
   {
     href: "/mindmap",
-    label: "Conhecimento",
+    label: "Mapa de conexões",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="3" />
@@ -196,6 +208,39 @@ const navItems = [
     ),
   },
 ];
+
+// Seções do menu: a base de conhecimento e a validação de issues são produtos diferentes.
+const NAV_GROUPS: { label: string; hrefs: string[] }[] = [
+  { label: "Base de conhecimento", hrefs: ["/knowledge", "/mindmap", "/ingest"] },
+  { label: "Validação de issues", hrefs: ["/", "/run", "/results", "/requests", "/flow", "/cost"] },
+  { label: "Estudo e conteúdo", hrefs: ["/roadmap", "/article", "/linkedin-posts", "/learning-journey", "/apresentacao", "/mindmap/rag-ainda-e-necessario"] },
+  { label: "Sistema", hrefs: ["/prompts", "/settings"] },
+];
+
+function groupedNav() {
+  const byHref = new Map(navItems.map((item) => [item.href, item]));
+  const used = new Set<string>();
+  const groups = NAV_GROUPS.map((group) => ({
+    label: group.label,
+    items: group.hrefs.flatMap((href) => {
+      const item = byHref.get(href);
+      if (!item) return [];
+      used.add(href);
+      return [item];
+    }),
+  }));
+  const rest = navItems.filter((item) => !used.has(item.href));
+  if (rest.length) groups.push({ label: "Outros", items: rest });
+  return groups;
+}
+
+/** Item ativo: o href mais específico que corresponde à rota (ex.: /knowledge/<doc> → Biblioteca). */
+function activeHref(pathname: string): string | undefined {
+  return navItems
+    .map((item) => item.href)
+    .filter((href) => pathname === href || (href !== "/" && pathname.startsWith(href + "/")))
+    .sort((a, b) => b.length - a.length)[0];
+}
 
 function getBreadcrumb(pathname: string) {
   const exact = navItems.find((n) => n.href === pathname);
@@ -310,21 +355,26 @@ export function AppShell({ children, initialTheme }: { children: React.ReactNode
         </div>
 
         <nav className="sidebar__nav">
-          {navItems.map((item) => {
-            const active = pathname === item.href;
-            return (
-              <Link
-                className={`sidebar__link ${active ? "sidebar__link--active" : ""}`}
-                href={item.href}
-                key={item.href}
-                onClick={() => setDrawerOpen(false)}
-                title={item.label}
-              >
-                <span className="sidebar__link-icon">{item.icon}</span>
-                <span className="sidebar__link-text">{item.label}</span>
-              </Link>
-            );
-          })}
+          {groupedNav().map((group) => (
+            <div key={group.label} className="sidebar__group">
+              <div className="sidebar__group-label">{group.label}</div>
+              {group.items.map((item) => {
+                const active = activeHref(pathname) === item.href;
+                return (
+                  <Link
+                    className={`sidebar__link ${active ? "sidebar__link--active" : ""}`}
+                    href={item.href}
+                    key={item.href}
+                    onClick={() => setDrawerOpen(false)}
+                    title={item.label}
+                  >
+                    <span className="sidebar__link-icon">{item.icon}</span>
+                    <span className="sidebar__link-text">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="sidebar__bottom">
