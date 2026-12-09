@@ -70,6 +70,8 @@ export interface ActiveProviderConfig {
   secondOpinionEnabled: boolean;
   /** Whether CONFIDENTIALITY_MODE is "true" */
   confidentialityMode: boolean;
+  /** Models offered for the CLI-backed providers (codex_cli, claude_code) */
+  cliModelPresets: Record<string, string[]>;
 }
 
 export interface ComparisonReport {
@@ -176,6 +178,28 @@ async function probeMongoStatus(): Promise<MongoStatus> {
   }
 }
 
+const CLAUDE_CODE_MODELS = [
+  "sonnet",
+  "opus",
+  "haiku",
+  "claude-fable-5-2",
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+];
+
+/** Codex lists the models available to the logged-in account in ~/.codex/models_cache.json. */
+async function readCodexModels(): Promise<string[]> {
+  try {
+    const home = process.env.CODEX_HOME || path.join(process.env.USERPROFILE || process.env.HOME || "", ".codex");
+    const raw = JSON.parse(await fs.readFile(path.join(home, "models_cache.json"), "utf-8"));
+    const models: Array<{ slug?: string; visibility?: string }> = Array.isArray(raw) ? raw : raw.models ?? [];
+    return models.filter((m) => m.slug && m.visibility === "list").map((m) => m.slug as string);
+  } catch {
+    return [];
+  }
+}
+
 async function readActiveConfig(): Promise<ActiveProviderConfig> {
   const [env, overrides] = await Promise.all([parseEnvFile(), getSettingsOverrides()]);
   const merged = { ...env, ...overrides };
@@ -198,6 +222,7 @@ async function readActiveConfig(): Promise<ActiveProviderConfig> {
     secondaryProvider: (merged["SECONDARY_PROVIDER"] ?? "").toLowerCase(),
     secondOpinionEnabled: (merged["ENABLE_SECOND_OPINION"] ?? "false").toLowerCase() === "true",
     confidentialityMode: (merged["CONFIDENTIALITY_MODE"] ?? "false").toLowerCase() === "true",
+    cliModelPresets: { codex_cli: await readCodexModels(), claude_code: CLAUDE_CODE_MODELS },
   };
 }
 

@@ -32,6 +32,7 @@ const PROVIDER_COLOR: Record<string, string> = {
 const MODEL_PRESETS: Record<string, string[]> = {
   codex_cli: [],
   claude_code: ["sonnet", "opus", "haiku"],
+  // codex_cli / claude_code são sobrescritos por config.cliModelPresets (lido no servidor).
   openai: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o3", "o4-mini"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro"],
   ollama: ["llama3", "llama3.1", "llama3.2", "mistral", "phi3", "gemma3", "qwen2.5"],
@@ -50,7 +51,14 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
   const label = PROVIDER_LABELS[provider] ?? provider;
   const color = PROVIDER_COLOR[provider] ?? "var(--primary)";
   const secondLabel = PROVIDER_LABELS[secondaryProvider] ?? secondaryProvider;
-  const presets = MODEL_PRESETS[selectedProvider] ?? [];
+  const basePresets = config.cliModelPresets?.[selectedProvider]?.length
+    ? config.cliModelPresets[selectedProvider]
+    : MODEL_PRESETS[selectedProvider] ?? [];
+  // Keep a model saved outside the preset list (custom value) selectable.
+  const presets =
+    selectedProvider === provider && model && model !== "CLI default" && !basePresets.includes(model)
+      ? [model, ...basePresets]
+      : basePresets;
 
   // Close form on success
   useEffect(() => {
@@ -120,7 +128,7 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
                 <select
                   name="model"
                   className="apb__select"
-                  defaultValue={selectedProvider === provider ? model : presets[0] ?? ""}
+                  defaultValue={selectedProvider === "codex_cli" && (selectedProvider !== provider || model === "CLI default") ? "" : selectedProvider === provider && model !== "CLI default" ? model : presets[0] ?? ""}
                   key={selectedProvider}
                 >
                   {selectedProvider === "codex_cli" && <option value="">CLI default</option>}
