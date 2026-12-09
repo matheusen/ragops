@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type AskResponse,
@@ -28,6 +28,35 @@ const PROVIDERS = [
   { id: "gemini", label: "Gemini" },
   { id: "mock", label: "Mock (teste)" },
 ];
+
+// A última busca/pergunta fica guardada na sessão do navegador: ao voltar do leitor (botão
+// "← Biblioteca" ou o voltar do navegador) o resultado reaparece sem repetir a chamada ao LLM.
+const SAVED_KEY = "knowledge:last-result";
+interface SavedResult {
+  query: string;
+  mode: Mode;
+  scope: string;
+  provider: string;
+  hits: SearchHit[] | null;
+  answer: AskResponse | null;
+}
+
+function loadSaved(): SavedResult | null {
+  try {
+    const raw = window.sessionStorage.getItem(SAVED_KEY);
+    return raw ? (JSON.parse(raw) as SavedResult) : null;
+  } catch {
+    return null;
+  }
+}
+
+function persist(result: SavedResult) {
+  try {
+    window.sessionStorage.setItem(SAVED_KEY, JSON.stringify(result));
+  } catch {
+    // sessionStorage cheio ou indisponível: só perde a restauração.
+  }
+}
 
 function Highlighted({ text, terms }: { text: string; terms: string[] }) {
   const parts = useMemo(() => highlightParts(text, terms), [text, terms]);
@@ -92,6 +121,7 @@ export function KnowledgeLibrary() {
   const [lastQuery, setLastQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [showWeak, setShowWeak] = useState(false);
+  const restoredProvider = useRef(false);
 
   useEffect(() => {
     knowledgeApi.documents().then(setDocs).catch((e: Error) => setDocsError(e.message));
@@ -99,7 +129,7 @@ export function KnowledgeLibrary() {
       .defaultProvider()
       .then((d) => {
         const p = d.provider ?? d.default_provider;
-        if (p && PROVIDERS.some((x) => x.id === p)) setProvider(p);
+        if (p && PROVIDERS.some((x) => x.id === p) && !restoredProvider.current) setProvider(p);
       })
       .catch(() => {});
   }, []);
@@ -121,9 +151,12 @@ export function KnowledgeLibrary() {
           const data = await knowledgeApi.search(text, { topK: 24, docIds });
           setShowWeak(false);
           setHits(data.results);
+          persist({ query: text, mode: m, scope, provider, hits: data.results, answer: null });
         } else {
           setHits(null);
-          setAnswer(await knowledgeApi.ask(text, provider, { topK: 10, docIds }));
+          const response = await knowledgeApi.ask(text, provider, { topK: 10, docIds });
+          setAnswer(response);
+          persist({ query: text, mode: m, scope, provider, hits: null, answer: response });
         }
       } catch (e) {
         setError((e as Error).message);
@@ -134,10 +167,30 @@ export function KnowledgeLibrary() {
     [scope, provider, router],
   );
 
-  // Busca vinda da URL (ex.: "Buscar em todos os livros" no leitor, assuntos do mapa).
+  // Na chegada: restaura a última busca/pergunta (voltando do leitor, com ou sem ?q= na URL) ou,
+  // se a URL pede outra consulta (ex.: "Buscar em todos os livros" no leitor, assuntos do mapa), executa.
   useEffect(() => {
     const q = params.get("q");
-    if (q && !lastQuery) void run(q, (params.get("mode") as Mode) || "search");
+    const urlMode = (params.get("mode") as Mode) || "search";
+    const urlScope = params.get("doc") ?? "";
+    const saved = loadSaved();
+    if (saved && (!q || (saved.query === q && saved.mode === urlMode && saved.scope === urlScope))) {
+      restoredProvider.current = true;
+      setQuery(saved.query);
+      setMode(saved.mode);
+      setScope(saved.scope);
+      setProvider(saved.provider);
+      setLastQuery(saved.query);
+      setHits(saved.hits);
+      setAnswer(saved.answer);
+      if (!q) {
+        const search = new URLSearchParams({ q: saved.query, mode: saved.mode });
+        if (saved.scope) search.set("doc", saved.scope);
+        router.replace(`/knowledge?${search}`, { scroll: false });
+      }
+      return;
+    }
+    if (q && !lastQuery) void run(q, urlMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só na chegada
   }, []);
 
