@@ -390,6 +390,8 @@ class FlowRunRequest(BaseModel):
 
 class FlowDescribeRequest(BaseModel):
     nodes: list[FlowNodeState]
+    article_collection: str | None = None
+    article_retrieval_policy: str | None = None
 
 
 class FlowDescribeResponse(BaseModel):
@@ -399,6 +401,14 @@ class FlowDescribeResponse(BaseModel):
     configured_provider: str
     configured_llm_model: str
     embedding_model: str
+    embedding_dimension: int
+    retrieval_strategy: str
+    retrieval_collection: str
+    retrieval_index_status: str
+    retrieval_index_dimension: int | None = None
+    retrieval_index_points: int | None = None
+    reranker_model: str
+    blockers: list[str] = Field(default_factory=list)
     retrieval: dict[str, bool]
     agentic: dict[str, bool]
     reranker: bool
@@ -668,6 +678,8 @@ class ArticleRetrievalEvaluationExampleResult(BaseModel):
     must_include_terms_hit: bool = False
     reciprocal_rank: float = 0.0
     avg_score: float = 0.0
+    latency_ms: float = 0.0
+    reranker_used: str | None = None
 
 
 class ArticleRetrievalEvaluationResponse(BaseModel):

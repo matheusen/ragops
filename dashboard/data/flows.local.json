@@ -1,0 +1,300 @@
+[
+  {
+    "id": "68c119f7-6cc0-447b-8506-af1dd9c65473",
+    "name": "Flow automático",
+    "createdAt": "2026-12-08T23:23:45.254Z",
+    "nodes": [
+      {
+        "id": "flow-mode",
+        "x": -270,
+        "y": 170,
+        "active": true,
+        "selectedVariant": "issue-validation"
+      },
+      {
+        "id": "api-ingress",
+        "x": 0,
+        "y": 170,
+        "active": true
+      },
+      {
+        "id": "prompt-catalog",
+        "x": 270,
+        "y": 60,
+        "active": true
+      },
+      {
+        "id": "confidentiality",
+        "x": 270,
+        "y": 270,
+        "active": true
+      },
+      {
+        "id": "monkeyocr",
+        "x": 0,
+        "y": 0,
+        "active": false
+      },
+      {
+        "id": "normalizer",
+        "x": 540,
+        "y": 170,
+        "active": true
+      },
+      {
+        "id": "artifacts",
+        "x": 810,
+        "y": 60,
+        "active": true
+      },
+      {
+        "id": "rules",
+        "x": 810,
+        "y": 270,
+        "active": true
+      },
+      {
+        "id": "planner",
+        "x": 1080,
+        "y": 20,
+        "active": false,
+        "selectedVariant": "tool-aware"
+      },
+      {
+        "id": "query-rewriter",
+        "x": 1080,
+        "y": 300,
+        "active": false,
+        "selectedVariant": "metadata-aware"
+      },
+      {
+        "id": "embeddings",
+        "x": 1350,
+        "y": 170,
+        "active": true,
+        "selectedVariant": "openai-ada"
+      },
+      {
+        "id": "retriever",
+        "x": 1620,
+        "y": 20,
+        "active": true,
+        "selectedVariant": "hybrid"
+      },
+      {
+        "id": "neo4j",
+        "x": 1620,
+        "y": 210,
+        "active": true
+      },
+      {
+        "id": "temporal-graphrag",
+        "x": 1620,
+        "y": 400,
+        "active": false,
+        "selectedVariant": "versioned-graph"
+      },
+      {
+        "id": "reranker",
+        "x": 1890,
+        "y": 170,
+        "active": true,
+        "selectedVariant": "local"
+      },
+      {
+        "id": "distiller",
+        "x": 2160,
+        "y": 20,
+        "active": false,
+        "selectedVariant": "simple"
+      },
+      {
+        "id": "reflection-memory",
+        "x": 2160,
+        "y": 210,
+        "active": false,
+        "selectedVariant": "evidence-ledger"
+      },
+      {
+        "id": "policy-loop",
+        "x": 2430,
+        "y": 170,
+        "active": false,
+        "selectedVariant": "rule-gated"
+      },
+      {
+        "id": "provider",
+        "x": 2700,
+        "y": 20,
+        "active": true,
+        "selectedVariant": "codex_cli"
+      },
+      {
+        "id": "dspy",
+        "x": 2700,
+        "y": 250,
+        "active": false
+      },
+      {
+        "id": "result-norm",
+        "x": 2970,
+        "y": 20,
+        "active": true
+      },
+      {
+        "id": "audit",
+        "x": 2970,
+        "y": 210,
+        "active": true
+      },
+      {
+        "id": "ragas",
+        "x": 2970,
+        "y": 400,
+        "active": false
+      }
+    ],
+    "edges": [
+      {
+        "id": "e00",
+        "source": "flow-mode",
+        "target": "api-ingress"
+      },
+      {
+        "id": "e01",
+        "source": "api-ingress",
+        "target": "prompt-catalog"
+      },
+      {
+        "id": "e02",
+        "source": "api-ingress",
+        "target": "confidentiality"
+      },
+      {
+        "id": "e03",
+        "source": "prompt-catalog",
+        "target": "normalizer"
+      },
+      {
+        "id": "e04",
+        "source": "confidentiality",
+        "target": "normalizer"
+      },
+      {
+        "id": "e05",
+        "source": "normalizer",
+        "target": "artifacts"
+      },
+      {
+        "id": "e06",
+        "source": "normalizer",
+        "target": "rules"
+      },
+      {
+        "id": "e07",
+        "source": "rules",
+        "target": "planner"
+      },
+      {
+        "id": "e08",
+        "source": "artifacts",
+        "target": "planner"
+      },
+      {
+        "id": "e09",
+        "source": "planner",
+        "target": "query-rewriter"
+      },
+      {
+        "id": "e10",
+        "source": "artifacts",
+        "target": "embeddings"
+      },
+      {
+        "id": "e11",
+        "source": "rules",
+        "target": "embeddings"
+      },
+      {
+        "id": "e12",
+        "source": "query-rewriter",
+        "target": "embeddings"
+      },
+      {
+        "id": "e13",
+        "source": "embeddings",
+        "target": "retriever"
+      },
+      {
+        "id": "e14",
+        "source": "embeddings",
+        "target": "neo4j"
+      },
+      {
+        "id": "e15",
+        "source": "neo4j",
+        "target": "temporal-graphrag"
+      },
+      {
+        "id": "e16",
+        "source": "retriever",
+        "target": "reranker"
+      },
+      {
+        "id": "e17",
+        "source": "temporal-graphrag",
+        "target": "reranker"
+      },
+      {
+        "id": "e18",
+        "source": "neo4j",
+        "target": "reranker"
+      },
+      {
+        "id": "e19",
+        "source": "reranker",
+        "target": "distiller"
+      },
+      {
+        "id": "e20",
+        "source": "distiller",
+        "target": "reflection-memory"
+      },
+      {
+        "id": "e21",
+        "source": "reflection-memory",
+        "target": "policy-loop"
+      },
+      {
+        "id": "e22",
+        "source": "distiller",
+        "target": "policy-loop"
+      },
+      {
+        "id": "e23",
+        "source": "policy-loop",
+        "target": "provider"
+      },
+      {
+        "id": "e24",
+        "source": "dspy",
+        "target": "provider"
+      },
+      {
+        "id": "e25",
+        "source": "provider",
+        "target": "result-norm"
+      },
+      {
+        "id": "e26",
+        "source": "result-norm",
+        "target": "audit"
+      },
+      {
+        "id": "e27",
+        "source": "result-norm",
+        "target": "ragas"
+      }
+    ]
+  }
+]

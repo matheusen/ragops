@@ -45,6 +45,7 @@ class EvaluationMixin:
         )
         scenarios: list[ArticleBenchmarkScenarioResult] = []
         for label, runner in [
+            ("sparse", lambda: self._search_qdrant(query, top_k=top_k, filters=filters, assessment=assessment, sparse_only=True)),
             ("dense", lambda: self._search_dense_only(query, top_k=top_k, filters=filters, assessment=assessment)),
             ("hybrid", lambda: self._search_qdrant(query, top_k=top_k, filters=filters, assessment=assessment)),
             ("graph", lambda: self._search_graph_entities(query, top_k=top_k, filters=filters, assessment=assessment)),
@@ -117,6 +118,7 @@ class EvaluationMixin:
                 tenant_id=example.tenant_id,
                 operation="evaluate",
             )
+            started = time.perf_counter()
             ranked = self.search(
                 query=example.query,
                 top_k=example.top_k,
@@ -128,6 +130,7 @@ class EvaluationMixin:
                 exact_match_required=example.exact_match_required,
                 enable_corrective_rag=example.enable_corrective_rag,
             )
+            latency_ms = round((time.perf_counter() - started) * 1000, 2)
             doc_hit, reciprocal_rank = self._doc_match_metrics(example, ranked)
             page_hit = self._page_match(example, ranked)
             chunk_kind_hit = self._chunk_kind_match(example, ranked)
@@ -148,6 +151,8 @@ class EvaluationMixin:
                     must_include_terms_hit=must_include_terms_hit,
                     reciprocal_rank=reciprocal_rank,
                     avg_score=avg_score,
+                    latency_ms=latency_ms,
+                    reranker_used=self.reranker_used,
                 )
             )
             doc_hits += int(doc_hit)
@@ -262,7 +267,12 @@ class EvaluationMixin:
         if not example.expected_page_numbers:
             return False
         expected = set(example.expected_page_numbers)
-        return any(item.page_number in expected for item in results if item.page_number is not None)
+        document_labeled = example.expected_doc_ids or example.expected_title_contains or example.expected_source_contains
+        return any(
+            item.page_number in expected
+            and (not document_labeled or cls._matches_expected_document(example, item))
+            for item in results
+        )
 
     @staticmethod
     def _chunk_kind_match(

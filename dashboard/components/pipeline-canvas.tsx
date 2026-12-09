@@ -167,7 +167,7 @@ const NODE_CATALOG: CatalogEntry[] = [
     serviceFile: "langgraph_workflow.py",
     variants: [
       { id: "step-plan", label: "Step plan", description: "Plano simples com 2-5 subperguntas orientadas por evidência.", tech: ["Research steps", "Low latency"] },
-      { id: "tool-aware", label: "Tool-aware", description: "Planejador escolhe explicitamente retrieval, grafo, regras ou revisão humana por etapa.", tech: ["Tool routing", "Agentic"] },
+      { id: "tool-aware", label: "Tool-aware", description: "Acrescenta uma consulta por nome de artefato quando há anexos.", tech: ["Templates", "Anexos"] },
     ],
     selectedVariant: "tool-aware",
   },
@@ -176,12 +176,12 @@ const NODE_CATALOG: CatalogEntry[] = [
     category: "prompt",
     label: "Query Rewriter",
     description: "Reescreve e expande a consulta por tipo de evidência: erro, regra oculta, versão conflitante, multi-hop ou agregação. É a peça que tira o app do `build_query()` único.",
-    tech: ["Query rewriting", "Metadata-aware", "HyDE optional"],
+    tech: ["Reescrita", "Metadados", "Templates"],
     optional: true,
     serviceFile: "retrieval.py",
     variants: [
       { id: "metadata-aware", label: "Metadata-aware", description: "Gera queries separadas por labels, componente, serviço e versão.", tech: ["Metadata", "Precision"] },
-      { id: "hyde", label: "HyDE", description: "Expansão hipotética da query para recall maior em bases ruidosas.", tech: ["HyDE", "Recall"] },
+      { id: "hyde", label: "Hipótese por template", description: "Acrescenta componente e comportamentos esperado e observado à consulta.", tech: ["Templates", "Metadados"] },
     ],
     selectedVariant: "metadata-aware",
   },
@@ -189,31 +189,32 @@ const NODE_CATALOG: CatalogEntry[] = [
     id: "embeddings",
     category: "retrieval",
     label: "Embeddings",
-    description: "Gera vetores densos para busca semântica. Suporta múltiplos modelos: OpenAI text-embedding-ada-002 (1536 dims), OpenAI text-embedding-3-small, Gemini embedding-001 (768 dims) e modelos locais via Ollama. Dimensão configurável por modelo.",
+    description: "Gera vetores para busca semântica. Use o modelo e a dimensão do índice que deseja consultar.",
     tech: ["Dense vectors", "Multiple models"],
     optional: false,
     serviceFile: "embeddings.py",
     variants: [
+      { id: "configured", label: "Configuração do servidor", description: "Usa o provedor, modelo e dimensão do backend.", tech: ["Backend"] },
       { id: "openai-ada", label: "OpenAI Ada-002", description: "text-embedding-ada-002 — 1536 dims, padrão de mercado", tech: ["OpenAI", "1536 dims", "Hosted"] },
       { id: "openai-3s",  label: "OpenAI 3-Small", description: "text-embedding-3-small — mais barato, boa performance", tech: ["OpenAI", "1536 dims", "Cost-optimized"] },
-      { id: "gemini",     label: "Gemini Embedding", description: "embedding-001 — 768 dims, Vertex AI, multimodal aware", tech: ["Gemini", "768 dims", "Vertex AI"] },
+      { id: "gemini", label: "Gemini Embedding", description: "gemini-embedding-001 via Vertex AI, com vetores de 3072 dimensões.", tech: ["Gemini", "3072 dims", "Vertex AI"] },
       { id: "ollama",     label: "Ollama (local)", description: "Modelo local viaOllama — zero custo, privacidade total", tech: ["Ollama", "local", "Free"] },
     ],
-    selectedVariant: "openai-ada",
+    selectedVariant: "configured",
   },
   {
     id: "retriever",
     category: "retrieval",
     label: "HybridRetriever",
-    description: "Recupera contexto relevante combinando múltiplas estratégias. Hybrid BM25+Dense oferece melhor cobertura; Qdrant oferece velocidade pura; Neo4j permite navegar relações entre issues; In-memory para desenvolvimento sem dependências externas.",
+    description: "Escolhe busca híbrida, vetorial densa ou expansão por grafo. In-Memory usa evidências locais do Jira ou o texto informado na análise de artigos.",
     tech: ["Configurable strategy", "Metadata filters"],
     optional: false,
     serviceFile: "retrieval.py",
     variants: [
       { id: "hybrid",   label: "Hybrid BM25 + Dense", description: "Fusion de busca esparsa (BM25) com densa — melhor cobertura semântica + keyword", tech: ["BM25", "Dense", "Reciprocal Rank Fusion"] },
-      { id: "qdrant",   label: "Qdrant only",          description: "Busca vetorial pura no Qdrant — rápida, escalável, com filtros de metadados", tech: ["Qdrant", "Dense", "Fast"] },
+      { id: "qdrant", label: "Qdrant denso", description: "Consulta apenas vetores densos no Qdrant. No Jira, regras e anexos ainda compõem o contexto.", tech: ["Qdrant", "Dense"] },
       { id: "neo4j",    label: "Neo4j GraphRAG",        description: "Busca em grafo: retorna issues relacionados, duplicatas e raízes de causa a distância 2 no grafo", tech: ["Neo4j", "Cypher", "Graph depth-2"] },
-      { id: "memory",   label: "In-Memory",             description: "Cosine similarity em memória — sem dependências externas, ideal para dev/test", tech: ["In-memory", "Cosine", "No infra"] },
+      { id: "memory", label: "In-Memory", description: "Usa evidências locais do Jira ou o texto informado no artigo.", tech: ["Local"] },
     ],
     selectedVariant: "hybrid",
   },
@@ -229,28 +230,24 @@ const NODE_CATALOG: CatalogEntry[] = [
   {
     id: "temporal-graphrag",
     category: "retrieval",
-    label: "Temporal GraphRAG",
-    description: "Enriquecimento do fluxo com fatos, políticas, versões e relações temporais para lidar com hidden rules, conflitos de versão e multi-hop real entre artefatos.",
-    tech: ["Temporal graph", "Entity resolution", "Versioned facts"],
+    label: "Histórico do Jira",
+    description: "Inclui mudanças do changelog e informações de versão da issue como evidência.",
+    tech: ["Changelog", "Versões"],
     optional: true,
-    serviceFile: "neo4j_store.py",
-    variants: [
-      { id: "fact-graph", label: "Fact graph", description: "Expande o grafo atual de issues para fatos e entidades extraídas.", tech: ["Facts", "Entities"] },
-      { id: "versioned-graph", label: "Versioned graph", description: "Inclui histórico e validade temporal para políticas e comportamento esperado.", tech: ["Temporal edges", "Policy history"] },
-    ],
-    selectedVariant: "versioned-graph",
+    serviceFile: "retrieval.py",
   },
   {
     id: "reranker",
     category: "retrieval",
     label: "Reranker",
-    description: "Cross-encoder que reordena candidatos recuperados por relevância semântica real — elimina falsos positivos do retriever antes de enviar contexto ao LLM. Reduz tokens enviados ao provider sem perder evidência relevante.",
+    description: "Reordena candidatos antes de montar o contexto. Se o modelo neural estiver indisponível, aplica a heurística.",
     tech: ["Cross-encoder", "Score threshold", "Token reduction"],
     optional: true,
     serviceFile: "rerank.py",
     variants: [
       { id: "local",  label: "Cross-Encoder local", description: "Modelo cross-encoder local via sentence-transformers — zero custo de API", tech: ["sentence-transformers", "local", "Free"] },
-      { id: "cohere", label: "Cohere Rerank",        description: "Cohere Rerank API — alta qualidade, latência baixa, pago por chamada", tech: ["Cohere", "API", "High quality"] },
+      { id: "multilingual", label: "Cross-Encoder multilíngue", description: "Modelo neural local configurável. O padrão é BGE Reranker v2 M3.", tech: ["BGE", "PT/EN"] },
+      { id: "heuristic", label: "Heurístico", description: "Reordena com sinais de cobertura de termos e relevância.", tech: ["Local"] },
     ],
     selectedVariant: "local",
   },
@@ -258,13 +255,13 @@ const NODE_CATALOG: CatalogEntry[] = [
     id: "distiller",
     category: "retrieval",
     label: "Distiller",
-    description: "Comprime o contexto recuperado antes de enviá-lo ao LLM judge. Simple: extrai primeira frase e tokens exatos (IDs, valores, timestamps). REFRAG (Meta 2025): usa um LLM auxiliar leve para reescrever cada chunk em forma compacta, preservando literalmente todos os tokens críticos — ~30x menos tokens sem perda de precisão.",
-    tech: ["Context compression", "Token preservation", "REFRAG"],
+    description: "Extrai fatos e identificadores para o juiz. Pode pedir ao modelo auxiliar uma versão textual compacta.",
+    tech: ["Fatos", "Identificadores"],
     optional: true,
     serviceFile: "distiller.py",
     variants: [
       { id: "simple", label: "Simple",  description: "Extração rule-based: primeira frase + tokens exatos por regex. Zero custo de LLM.", tech: ["Regex", "Rule-based", "Free"] },
-      { id: "refrag", label: "REFRAG",  description: "Compressão LLM-based estilo REFRAG (Meta 2025): reescreve evidências com modelo auxiliar, preserva tokens críticos literalmente.", tech: ["LLM compression", "Token preservation", "REFRAG"] },
+      { id: "refrag", label: "Compressão com LLM", description: "Reescreve evidências com um modelo auxiliar e mantém os originais disponíveis.", tech: ["Compressão textual"] },
     ],
     selectedVariant: "simple",
   },
@@ -272,15 +269,10 @@ const NODE_CATALOG: CatalogEntry[] = [
     id: "reflection-memory",
     category: "processing",
     label: "Reflection Memory",
-    description: "Guarda o histórico cumulativo da pesquisa: o que já foi confirmado, o que continua em aberto e quais estratégias falharam. É a memória curta do loop agentic.",
+    description: "Registra uma nota curta por busca com consulta, fontes e fatos extraídos.",
     tech: ["Research history", "Summaries", "Checkpoint state"],
     optional: true,
     serviceFile: "langgraph_workflow.py",
-    variants: [
-      { id: "summary-log", label: "Summary log", description: "Cada iteração adiciona um resumo factual curto ao estado.", tech: ["Summaries", "Low token"] },
-      { id: "evidence-ledger", label: "Evidence ledger", description: "Mantém ledger estruturado de claims, fontes e gaps ainda não resolvidos.", tech: ["Claims", "Traceability"] },
-    ],
-    selectedVariant: "evidence-ledger",
   },
   {
     id: "policy-loop",
@@ -292,7 +284,7 @@ const NODE_CATALOG: CatalogEntry[] = [
     serviceFile: "langgraph_workflow.py",
     variants: [
       { id: "rule-gated", label: "Rule-gated", description: "Usa sinais determinísticos para decidir continuar, revisar ou encerrar.", tech: ["Rules", "Deterministic"] },
-      { id: "policy-agent", label: "Policy agent", description: "Usa um agente leve para escolher próxima ação com base no histórico de pesquisa.", tech: ["Agentic loop", "Dynamic routing"] },
+      { id: "policy-agent", label: "Regra com reflexão", description: "Adiciona a ausência de notas de reflexão aos critérios para continuar a busca.", tech: ["Regras", "Reflexão"] },
     ],
     selectedVariant: "rule-gated",
   },
@@ -306,6 +298,8 @@ const NODE_CATALOG: CatalogEntry[] = [
     serviceFile: "decision.py",
     variants: [
       { id: "gpt4o",      label: "GPT-4o",           description: "Raciocínio avançado, 128k ctx, visão. A escolha para casos complexos.", tech: ["OpenAI", "GPT-4o", "128k ctx"] },
+        { id: "codex_cli", label: "Codex CLI", description: "Usa o login do Codex CLI no backend e o modelo configurado em CODEX_CLI_MODEL. Envia o contexto para a nuvem.", tech: ["Codex", "CLI", "Login ChatGPT"] },
+        { id: "claude_code", label: "Claude Code CLI", description: "Usa o login do Claude Code no backend e o modelo configurado em CLAUDE_CODE_MODEL. Envia o contexto para a nuvem.", tech: ["Claude Code", "CLI", "Login Claude"] },
       { id: "gpt4o-mini", label: "GPT-4o mini",      description: "Custo 15x menor que GPT-4o, ótima performance para triagem padrão.", tech: ["OpenAI", "GPT-4o mini", "Cost-optimized"] },
       { id: "gpt41",      label: "GPT-4.1",           description: "GPT-4.1 — melhor seguimento de instruções, 1M ctx.", tech: ["OpenAI", "GPT-4.1", "1M ctx"] },
       { id: "gemini-flash", label: "Gemini 2.5 Flash", description: "Multimodal, 1M ctx, rápido e barato. Ideal para high-volume.", tech: ["Gemini", "2.5 Flash", "1M ctx"] },
@@ -367,7 +361,6 @@ const SCENARIO_UNSUPPORTED_OPTIONAL_NODES: Record<FlowMode, Set<string>> = {
     "planner",
     "query-rewriter",
     "temporal-graphrag",
-    "reranker",
     "distiller",
     "reflection-memory",
     "policy-loop",
@@ -415,6 +408,7 @@ const DEFAULT_POSITIONS: Record<string, { x: number; y: number }> = {
 function buildDefaultNodes(overrides?: SavedFlow["nodes"]): PipelineNode[] {
   return NODE_CATALOG.map((entry) => {
     const ov = overrides?.find((o) => o.id === entry.id);
+    const selected = entry.id === "reranker" && ov?.selectedVariant === "cohere" ? "heuristic" : ov?.selectedVariant;
     return {
       id: entry.id,
       type: "pipeline",
@@ -427,7 +421,7 @@ function buildDefaultNodes(overrides?: SavedFlow["nodes"]): PipelineNode[] {
         active: ov ? ov.active : !entry.optional,
         optional: entry.optional,
         variants: entry.variants,
-        selectedVariant: ov?.selectedVariant ?? entry.selectedVariant,
+        selectedVariant: entry.variants?.some((variant) => variant.id === selected) ? selected : entry.selectedVariant,
         serviceFile: entry.serviceFile,
       },
     };
@@ -757,6 +751,13 @@ type FlowDescription = {
   provider: string; llm_model: string;
   configured_provider: string; configured_llm_model: string;
   embedding_model: string;
+  embedding_dimension: number | null;
+  retrieval_strategy: string;
+  retrieval_collection: string;
+  retrieval_index_status: string;
+  retrieval_index_points: number | null;
+  reranker_model: string;
+  blockers: string[];
   retrieval: { external: boolean; graphrag: boolean; cascade: boolean };
   agentic: {
     planner: boolean;
@@ -866,6 +867,7 @@ type FlowRunResponse = {
   article_distillation: ArticleDistillation | null;
   article_benchmark: ArticleBenchmarkResult | null;
   dspy_optimization: DSPyOptimizationResult | null;
+  reranker_used: string | null;
   warnings: string[];
 };
 
@@ -885,6 +887,13 @@ function normalizeFlowDescription(raw: unknown, fallbackMode: string): FlowDescr
     configured_provider: typeof data.configured_provider === "string" ? data.configured_provider : (typeof data.provider === "string" ? data.provider : "unknown"),
     configured_llm_model: typeof data.configured_llm_model === "string" ? data.configured_llm_model : (typeof data.llm_model === "string" ? data.llm_model : "unknown"),
     embedding_model: typeof data.embedding_model === "string" ? data.embedding_model : "unknown",
+    embedding_dimension: typeof data.embedding_dimension === "number" ? data.embedding_dimension : null,
+    retrieval_strategy: typeof data.retrieval_strategy === "string" ? data.retrieval_strategy : "",
+    retrieval_collection: typeof data.retrieval_collection === "string" ? data.retrieval_collection : "",
+    retrieval_index_status: typeof data.retrieval_index_status === "string" ? data.retrieval_index_status : "",
+    retrieval_index_points: typeof data.retrieval_index_points === "number" ? data.retrieval_index_points : null,
+    reranker_model: typeof data.reranker_model === "string" ? data.reranker_model : "",
+    blockers: Array.isArray(data.blockers) ? data.blockers.filter((item): item is string => typeof item === "string") : [],
     retrieval: {
       external: Boolean(retrieval.external),
       graphrag: Boolean(retrieval.graphrag),
@@ -917,8 +926,10 @@ function normalizeFlowDescription(raw: unknown, fallbackMode: string): FlowDescr
 
 function normalizeFlowRunResponse(raw: unknown, fallbackMode: string): FlowRunResponse {
   const data = (raw && typeof raw === "object") ? raw as Record<string, unknown> : {};
+  const runtime = data.runtime && typeof data.runtime === "object" ? data.runtime as Record<string, unknown> : {};
 
   return {
+    reranker_used: typeof runtime.reranker_used === "string" ? runtime.reranker_used : null,
     flow_mode: typeof data.flow_mode === "string" ? data.flow_mode : fallbackMode,
     decision: (data.decision && typeof data.decision === "object") ? data.decision as RunDecisionResult : null,
     prompt_execution: (data.prompt_execution && typeof data.prompt_execution === "object") ? data.prompt_execution as RunPromptResult : null,
@@ -1067,14 +1078,21 @@ function RunFlowPanel({
   const payload = buildFlowNodePayload(nodes);
   const inferredFlowMode = inferFlowMode(nodes);
   const flowMode = desc?.flow_mode ?? inferredFlowMode;
+  const previewBody = JSON.stringify({
+    nodes: payload,
+    article_collection: inferredFlowMode === "article-analysis" ? articleCollection.trim() || "articles" : undefined,
+    article_retrieval_policy: inferredFlowMode === "article-analysis" ? articleRetrievalPolicy : undefined,
+  });
 
   useEffect(() => {
+    const controller = new AbortController();
     setDescLoading(true);
     setDescError(null);
-    fetch(`${apiBase}/run-flow/describe`, {
+    const timer = window.setTimeout(() => void fetch(`${apiBase}/run-flow/describe`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nodes: payload }),
+      body: previewBody,
+      signal: controller.signal,
     })
       .then(async (r) => {
         if (!r.ok) {
@@ -1082,14 +1100,22 @@ function RunFlowPanel({
         }
         return r.json();
       })
-      .then((d: unknown) => setDesc(normalizeFlowDescription(d, inferredFlowMode)))
+      .then((d: unknown) => {
+        if (!controller.signal.aborted) setDesc(normalizeFlowDescription(d, inferredFlowMode));
+      })
       .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
         setDesc(null);
         setDescError(e instanceof Error ? e.message : "Falha ao descrever o flow.");
       })
-      .finally(() => setDescLoading(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      .finally(() => {
+        if (!controller.signal.aborted) setDescLoading(false);
+      }), 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [apiBase, inferredFlowMode, previewBody]);
 
   const handleRun = async () => {
     if (flowMode === "issue-validation" && (!issueKey.trim() || !summary.trim())) return;
@@ -1180,18 +1206,36 @@ function RunFlowPanel({
                 {desc.monkeyocr && flowMode !== "article-analysis" && <span className="pc__run-chip">MonkeyOCR PDF ✓</span>}
                 {desc.retrieval.external && <span className="pc__run-chip">Qdrant</span>}
                 {desc.retrieval.graphrag  && <span className="pc__run-chip pc__run-chip--graph">Neo4j GraphRAG</span>}
-                {desc.reranker            && <span className="pc__run-chip">Reranker ✓</span>}
-                {desc.distiller === "refrag"
-                  ? <span className="pc__run-chip pc__run-chip--refrag">⚡ REFRAG</span>
-                  : <span className="pc__run-chip pc__run-chip--muted">Distiller: simple</span>}
-                {!desc.retrieval.external && <span className="pc__run-chip pc__run-chip--warn">In-memory</span>}
+                {desc.retrieval_strategy && (
+                  <span className="pc__run-chip">
+                    Busca: {({
+                      hybrid: "Híbrida", "vector-global": "Híbrida", dense: "Densa", sparse: "Lexical",
+                      "in-memory": "Local", "hybrid+graph": "Híbrida + grafo",
+                    } as Record<string, string>)[desc.retrieval_strategy] ?? formatModeLabel(desc.retrieval_strategy)}
+                  </span>
+                )}
+                {desc.retrieval_collection && (
+                  <span className="pc__run-chip pc__run-chip--muted">
+                    {desc.retrieval_collection} · {formatModeLabel(desc.retrieval_index_status)}
+                    {desc.retrieval_index_points !== null ? ` · ${desc.retrieval_index_points} pontos` : ""}
+                  </span>
+                )}
+                {desc.embedding_model !== "off" && (
+                  <span className="pc__run-chip pc__run-chip--muted">
+                    {desc.embedding_model} · {desc.embedding_dimension} dimensões
+                  </span>
+                )}
+                <span className="pc__run-chip">Reranker: {desc.reranker_model === "off" ? "desligado" : desc.reranker_model}</span>
+                {desc.distiller !== "off" && (desc.distiller === "refrag"
+                  ? <span className="pc__run-chip pc__run-chip--refrag">Compressão com LLM</span>
+                  : <span className="pc__run-chip pc__run-chip--muted">Distiller: simple</span>)}
                 {desc.confidentiality     && <span className="pc__run-chip pc__run-chip--safe">🔒 Confidencial</span>}
                 {desc.ragas_active        && <span className="pc__run-chip">RAGAS ✓</span>}
                 {desc.agentic.planner && <span className="pc__run-chip">Planner · {formatModeLabel(desc.planner_mode)}</span>}
                 {desc.agentic.query_rewriter && <span className="pc__run-chip">Rewriter · {formatModeLabel(desc.query_rewriter_mode)}</span>}
-                {desc.agentic.reflection_memory && <span className="pc__run-chip">Reflection · {formatModeLabel(desc.reflection_mode)}</span>}
+                {desc.agentic.reflection_memory && <span className="pc__run-chip">Notas de reflexão</span>}
                 {desc.agentic.policy_loop && <span className="pc__run-chip">Policy loop · {formatModeLabel(desc.policy_mode)}</span>}
-                {desc.agentic.temporal_graphrag && <span className="pc__run-chip pc__run-chip--graph">Temporal Graph · {formatModeLabel(desc.temporal_graphrag_mode)}</span>}
+                {desc.agentic.temporal_graphrag && <span className="pc__run-chip">Histórico do Jira</span>}
                 {desc.ignored_nodes.length > 0 && (
                   <span className="pc__run-chip pc__run-chip--muted">
                     ignorados no runtime: {desc.ignored_nodes.join(", ")}
@@ -1201,6 +1245,11 @@ function RunFlowPanel({
                   runtime: {desc.supported_runtime_nodes.length} nós ativos
                 </span>
               </div>
+              {desc.blockers.length > 0 && (
+                <ul className="pc__rr-list pc__rr-list--warn" role="alert">
+                  {desc.blockers.map((message) => <li key={message}>{message}</li>)}
+                </ul>
+              )}
               {desc.warnings.length > 0 && (
                 <div className="pc__rr-section" style={{ marginTop: ".75rem" }}>
                   <div className="pc__rr-label">Avisos do runtime</div>
@@ -1265,8 +1314,10 @@ function RunFlowPanel({
                         value={articleRetrievalPolicy}
                         onChange={(e) => setArticleRetrievalPolicy(e.target.value)}
                       >
-                        <option value="auto">Auto</option>
+                        <option value="auto">Usar o retriever do canvas</option>
                         <option value="vector-global">Vector global</option>
+                        <option value="dense">Qdrant denso</option>
+                        <option value="sparse">Qdrant lexical</option>
                         <option value="graph-local">Graph local</option>
                         <option value="graph-bridge">Graph bridge</option>
                         <option value="graph-multi-hop">Graph multi-hop</option>
@@ -1611,6 +1662,7 @@ function RunFlowPanel({
                   </ul>
                 </div>
               )}
+              {result.reranker_used && <p className="pc__rr-text">Reranker usado: {result.reranker_used}</p>}
             </div>
           )}
         </div>
@@ -1631,6 +1683,8 @@ function RunFlowPanel({
                   (flowMode === "issue-validation" && (!issueKey.trim() || !summary.trim()))
                   || (flowMode === "article-analysis" && (!articleTitle.trim() || !articleContent.trim()))
                   || running
+                  || descLoading
+                  || Boolean(desc?.blockers.length)
                 }
                 onClick={handleRun}
               >
@@ -1656,6 +1710,11 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
   const [flows, setFlows] = useState<SavedFlow[]>(initialFlows);
   const [activeFlow, setActiveFlow] = useState<ActiveFlowRef>(null);
   const draftHydratedRef = useRef(false);
+  const [draftReady, setDraftReady] = useState(false);
+  const [autosaveRevision, setAutosaveRevision] = useState(0);
+  const autosaveInFlightRef = useRef(false);
+  const flowGenerationRef = useRef(0);
+  const canvasSnapshot = JSON.stringify(serializeCanvasState(nodes, edges));
 
   const onConnect = useCallback(
     (connection: Connection) =>
@@ -1708,7 +1767,7 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
       if (Array.isArray(parsed.nodes) && parsed.nodes.length > 0) {
         setNodes(buildDefaultNodes(parsed.nodes));
       }
-      if (Array.isArray(parsed.edges) && parsed.edges.length > 0) {
+      if (Array.isArray(parsed.edges)) {
         setEdges(parsed.edges.map((edge) => ({ ...edge, style: eStyle, markerEnd: mk })));
       }
       if (parsed.activeFlow?.id && parsed.activeFlow?.name) {
@@ -1721,11 +1780,13 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
       }
     } catch {
       window.localStorage.removeItem(FLOW_DRAFT_STORAGE_KEY);
+    } finally {
+      setDraftReady(true);
     }
   }, [initialFlows, setEdges, setNodes]);
 
   useEffect(() => {
-    if (activeFlow || flows.length === 0) {
+    if (!draftReady || activeFlow || flows.length === 0) {
       return;
     }
     const currentState = serializeCanvasState(nodes, edges);
@@ -1733,10 +1794,10 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
     if (inferredFlow) {
       setActiveFlow(inferredFlow);
     }
-  }, [activeFlow, edges, flows, nodes]);
+  }, [activeFlow, draftReady, edges, flows, nodes]);
 
   useEffect(() => {
-    if (!draftHydratedRef.current) {
+    if (!draftReady) {
       return;
     }
     try {
@@ -1750,11 +1811,49 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
     } catch {
       // Ignore storage failures; the flow still remains manually savable.
     }
-  }, [activeFlow, edges, nodes]);
+  }, [activeFlow, draftReady, edges, nodes]);
+
+  useEffect(() => {
+    if (!draftReady || showSave) return;
+    const payload = JSON.parse(canvasSnapshot) as ReturnType<typeof serializeCanvasState>;
+    const saved = flows.find((flow) => flow.id === activeFlow?.id);
+    if (saved && areCanvasStatesEqual(saved.nodes, saved.edges, payload.nodes, payload.edges)) return;
+    // An untouched new canvas remains a draft until the first configuration change.
+    if (!activeFlow && canvasSnapshot === JSON.stringify(serializeCanvasState(buildDefaultNodes(), DEFAULT_EDGES))) return;
+    const generation = flowGenerationRef.current;
+    const timer = window.setTimeout(async () => {
+      if (autosaveInFlightRef.current) return;
+      autosaveInFlightRef.current = true;
+      setSaveStatus("saving");
+      const name = activeFlow?.name ?? "Flow automático";
+      try {
+        const result = activeFlow
+          ? await updateFlowAction(activeFlow.id, name, payload.nodes, payload.edges)
+          : await saveFlowAction(name, payload.nodes, payload.edges);
+        if (!result.ok) throw new Error("Unable to save flow");
+        const savedFlow = { id: result.id, name, createdAt: new Date().toISOString(), ...payload };
+        setFlows((previous) => activeFlow
+          ? previous.map((flow) => flow.id === result.id ? { ...flow, ...payload } : flow)
+          : [savedFlow, ...previous]);
+        if (flowGenerationRef.current === generation) {
+          if (!activeFlow) setActiveFlow({ id: result.id, name });
+          setSaveStatus("saved");
+        }
+        // Changes made while saving are written next, after this request finishes.
+        setAutosaveRevision((revision) => revision + 1);
+      } catch {
+        if (flowGenerationRef.current === generation) setSaveStatus("error");
+      } finally {
+        autosaveInFlightRef.current = false;
+      }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [activeFlow, autosaveRevision, canvasSnapshot, draftReady, flows, showSave]);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
 
   const handleSave = async (name: string) => {
+    flowGenerationRef.current += 1;
     setSaveStatus("saving");
     const payload = serializeCanvasState(nodes, edges);
     const result = await saveFlowAction(name, payload.nodes, payload.edges);
@@ -1770,28 +1869,37 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
   };
 
   const handleUpdateSavedFlow = async () => {
-    if (!activeFlow) {
+    if (!activeFlow || autosaveInFlightRef.current) {
       return;
     }
+    autosaveInFlightRef.current = true;
     setSaveStatus("saving");
     const payload = serializeCanvasState(nodes, edges);
-    const result = await updateFlowAction(activeFlow.id, activeFlow.name, payload.nodes, payload.edges);
-    if (result.ok) {
-      setSaveStatus("saved");
-      setFlows((prev) =>
-        prev.map((flow) =>
-          flow.id === activeFlow.id
-            ? { ...flow, name: activeFlow.name, nodes: payload.nodes, edges: payload.edges }
-            : flow,
-        ),
-      );
-      setTimeout(() => { setSaveStatus("idle"); }, 1200);
-    } else {
+    try {
+      const result = await updateFlowAction(activeFlow.id, activeFlow.name, payload.nodes, payload.edges);
+      if (result.ok) {
+        setSaveStatus("saved");
+        setFlows((prev) =>
+          prev.map((flow) =>
+            flow.id === activeFlow.id
+              ? { ...flow, name: activeFlow.name, nodes: payload.nodes, edges: payload.edges }
+              : flow,
+          ),
+        );
+        setTimeout(() => { setSaveStatus("idle"); }, 1200);
+      } else {
+        setSaveStatus("error");
+      }
+    } catch {
       setSaveStatus("error");
+    } finally {
+      autosaveInFlightRef.current = false;
     }
   };
 
   const handleLoad = (flow: SavedFlow) => {
+    flowGenerationRef.current += 1;
+    setSaveStatus("idle");
     setNodes(buildDefaultNodes(flow.nodes));
     setEdges(
       flow.edges.map((e) => ({ ...e, style: eStyle, markerEnd: mk })),
@@ -1804,11 +1912,14 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
     await deleteFlowAction(id);
     setFlows((prev) => prev.filter((f) => f.id !== id));
     if (activeFlow?.id === id) {
+      flowGenerationRef.current += 1;
       setActiveFlow(null);
     }
   };
 
   const handleReset = () => {
+    flowGenerationRef.current += 1;
+    setSaveStatus("idle");
     setNodes(buildDefaultNodes());
     setEdges(DEFAULT_EDGES);
     setActiveFlow(null);
@@ -1853,6 +1964,9 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
           {/* Top-right actions */}
           <Panel position="top-right" className="pc__panel-actions">
             <div className="pc__stats">
+              <span className="pc__stat" role="status" aria-live="polite">
+                {saveStatus === "saving" ? "Salvando…" : saveStatus === "saved" ? "Salvo automaticamente" : saveStatus === "error" ? "Falha ao salvar — tente novamente" : "Salvamento automático ativo"}
+              </span>
               <span className="pc__stat">{activeCount} nós ativos</span>
               <span className="pc__stat-sep">·</span>
               <span className="pc__stat">{optionalCount} opcionais</span>
@@ -1862,6 +1976,7 @@ export function PipelineCanvas({ initialFlows = [] }: { initialFlows?: SavedFlow
             </button>
             <button
               className="btn-sm btn-sm--primary"
+              disabled={saveStatus === "saving"}
               onClick={() => {
                 if (activeFlow) {
                   void handleUpdateSavedFlow();

@@ -21,6 +21,8 @@ import "@/app/knowledge.css";
 
 type Mode = "search" | "ask";
 const PROVIDERS = [
+  { id: "codex_cli", label: "Codex CLI" },
+  { id: "claude_code", label: "Claude Code CLI" },
   { id: "ollama", label: "Ollama (local)" },
   { id: "openai", label: "OpenAI" },
   { id: "gemini", label: "Gemini" },

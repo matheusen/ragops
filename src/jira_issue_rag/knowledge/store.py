@@ -78,6 +78,8 @@ class ArticleStore(
         self.settings = settings
         self.embeddings = EmbeddingService(settings)
         self.minio = MinioStore(settings)
+        self.reranker_used: str | None = None
+        self.reranker_fallback: str | None = None
         self._query_vector_cache: dict[str, tuple[list[float] | None, str | None]] = {}
 
     def _ensure_article_tenant_scope(

@@ -9,6 +9,23 @@ Os provedores de LLM disponíveis são Ollama (local), OpenAI e Gemini. O modo c
 
 ## Subir para desenvolvimento
 
+No Windows, execute **`iniciar-app.bat`** na raiz do projeto (duplo clique).
+Ele instala ferramentas ausentes via winget (Node.js LTS, uv, Docker Desktop e Ollama),
+prepara Python 3.12 e `.venv`, instala dependências Python/npm e os CLIs Codex/Claude,
+cria os arquivos de configuração ausentes e inicia Qdrant, MongoDB, Ollama, API e dashboard.
+O `bge-m3` é baixado automaticamente se necessário. MinIO é opcional; Neo4j inicia quando
+`ENABLE_GRAPHRAG=true`. Os arquivos `.env` existentes são preservados.
+
+Uma instalação nova usa Qdrant e embeddings locais, com Codex CLI como LLM padrão.
+O Codex/Claude envia os trechos recuperados para a nuvem. O primeiro login é manual:
+`codex login` e, para usar Claude, `claude auth login`.
+O Windows precisa ter winget; a instalação do Docker pode pedir elevação, configuração inicial
+e reinicialização. Nesse caso, conclua a etapa indicada e execute o `.bat` novamente.
+
+Opções: `iniciar-app.bat -NoBrowser`, `iniciar-app.bat -ApiPort 8004 -DashboardPort 3001`
+ou `iniciar-app.bat -DryRun` (simulação sem alterações).
+Os processos iniciam em segundo plano, com logs em `tmp/runtime`.
+
 Requisitos: Python 3.12+, Node.js 20+, Docker e [Ollama](https://ollama.com).
 
 ```powershell
@@ -34,6 +51,38 @@ npm run dev                   # http://localhost:3000
 Se as portas 8000/3000 estiverem ocupadas, suba a API em outra porta (ex.: `--port 8004`), defina `BACKEND_URL=http://localhost:8004` em `dashboard/.env.local` e rode o dashboard com `npm run dev -- --port 3001`. O navegador sempre fala com a API pelo proxy do Next, então não há CORS para configurar.
 
 Swagger: `http://localhost:8000/docs`. Mais comandos (testes, reindexação, Docker, smoke tests): [docs/commands.md](docs/commands.md).
+
+### Conversar com a base via Codex CLI ou Claude Code CLI
+
+Os provedores `codex_cli` e `claude_code` usam o login dos CLIs instalados na máquina do backend
+(`codex login` / `claude auth login`). Selecione o provedor em Biblioteca → Perguntar ou em Settings.
+Eles enviam o contexto recuperado para a nuvem e exigem `ALLOW_THIRD_PARTY_LLM=true` no modo confidencial.
+Os embeddings continuam independentes (por exemplo, `ollama:bge-m3`).
+
+Configure `DEFAULT_PROVIDER=codex_cli`, `CODEX_CLI_MODEL` (modelo habilitado na sua conta),
+`CLAUDE_CODE_MODEL=sonnet` e `CLI_TIMEOUT_SECONDS=300` no `.env` e reinicie a API.
+`CODEX_CLI_COMMAND` e `CLAUDE_CODE_COMMAND` aceitam o caminho do executável caso não esteja no PATH.
+Cada chamada usa uma sessão temporária em uma pasta isolada; o contexto passa por stdin.
+Codex usa sandbox somente leitura com shell, patches e busca web desativados; Claude usa ferramentas,
+hooks e MCP desativados. Falhas de login, timeout e respostas vazias são exibidas como erros.
+
+## Avaliar a recuperação no Flow
+
+O **Flow** mostra o modelo de embedding, a dimensão, a coleção e o reranker
+previstos. Ao executar, a API bloqueia buscas densas incompatíveis com o
+índice. O reranker multilíngue usa `BAAI/bge-reranker-v2-m3` por padrão e
+requer o extra `.[rerank]`. É possível escolher o modelo com
+`MULTILINGUAL_RERANKER_MODEL` e ativá-lo na Biblioteca com `KNOWLEDGE_RERANKER=multilingual`.
+
+Para comparar busca lexical, densa e híbrida usando as perguntas anotadas sobre
+os artigos de tablatura já indexados na coleção `books`, execute:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/benchmark_rag.py data/eval_datasets/guitar_retrieval.pilot.json
+```
+
+Passe `--neural` para incluir o reranker multilíngue. Cada cenário informa
+acerto de documento e página, MRR, latência p95 e o reranker realmente usado.
 
 ## Onde ficam as coisas no dashboard
 

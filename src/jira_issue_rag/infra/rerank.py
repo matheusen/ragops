@@ -1,28 +1,65 @@
 from __future__ import annotations
 
+import logging
+import os
+from functools import lru_cache
+from importlib.util import find_spec
+from inspect import signature
+
 from jira_issue_rag.shared.models import RetrievedEvidence
 
-try:
-    from sentence_transformers import CrossEncoder as _CrossEncoderClass
-    _CROSS_ENCODER: _CrossEncoderClass | None = _CrossEncoderClass("cross-encoder/ms-marco-MiniLM-L-6-v2")
-except Exception:
-    _CROSS_ENCODER = None
+logger = logging.getLogger(__name__)
+MINILM_RERANKER = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+
+@lru_cache(maxsize=2)
+def load_cross_encoder(model: str = MINILM_RERANKER):
+    # Windows can restrict the optional Xet native extension. Hub downloads also support HTTP.
+    if os.name == "nt":
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    from sentence_transformers import CrossEncoder
+    from torch.nn import Sigmoid
+
+    # sentence-transformers 3 uses a different keyword for the same activation.
+    activation_key = "activation_fn" if "activation_fn" in signature(CrossEncoder).parameters else "default_activation_function"
+    return CrossEncoder(model, max_length=512, **{activation_key: Sigmoid()})
+
+
+def reranker_status(mode: str, multilingual_model: str) -> tuple[str, str | None]:
+    mode = mode.strip().lower()
+    if mode == "off":
+        return "off", None
+    if mode in {"cross-encoder", "multilingual"}:
+        if find_spec("sentence_transformers") is None:
+            return "heuristic", "sentence-transformers ausente. Instale o extra [rerank] para usar o modelo neural."
+        return (multilingual_model if mode == "multilingual" else MINILM_RERANKER), None
+    return "heuristic", None
 
 
 class Reranker:
-    def __init__(self) -> None:
-        self._cross_encoder = _CROSS_ENCODER
+    def __init__(self, mode: str = "cross-encoder", multilingual_model: str = "BAAI/bge-reranker-v2-m3") -> None:
+        self.model, self.fallback = reranker_status(mode, multilingual_model)
+        self.used_model: str | None = None
 
     def rerank(self, query: str, evidence: list[RetrievedEvidence]) -> list[RetrievedEvidence]:
-        if self._cross_encoder is not None:
-            return self._rerank_cross_encoder(query, evidence)
+        if not evidence or self.model == "off":
+            return evidence
+        if self.model != "heuristic":
+            try:
+                ranked = self._rerank_cross_encoder(query, evidence)
+                self.used_model = self.model
+                return ranked
+            except Exception as exc:
+                self.fallback = f"Falha no reranker {self.model}. Foi usada a heurística."
+                logger.warning("%s %s", self.fallback, exc)
+        self.used_model = "heuristic"
         return self._rerank_heuristic(query, evidence)
 
     def _rerank_cross_encoder(self, query: str, evidence: list[RetrievedEvidence]) -> list[RetrievedEvidence]:
         pairs = [[query, item.content] for item in evidence]
-        scores: list[float] = self._cross_encoder.predict(pairs).tolist()  # type: ignore[union-attr]
+        scores = load_cross_encoder(self.model).predict(pairs).tolist()
         ranked: list[RetrievedEvidence] = []
-        for item, score in zip(evidence, scores):
+        for item, score in zip(evidence, scores, strict=True):
             updated = item.model_copy()
             updated.final_score = round(float(score), 4)
             ranked.append(updated)

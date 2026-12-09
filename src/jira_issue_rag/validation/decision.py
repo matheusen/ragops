@@ -4,6 +4,7 @@ import json
 
 from jira_issue_rag.core.config import Settings
 from jira_issue_rag.providers.base import LLMProvider
+from jira_issue_rag.providers.cli_provider import CLIProvider
 from jira_issue_rag.providers.decision_contract import normalize_decision_data
 from jira_issue_rag.providers.gemini_provider import GeminiProvider
 from jira_issue_rag.providers.mock_provider import MockProvider
@@ -189,7 +190,16 @@ class ProviderRouter:
     def _get_provider(self, name: str) -> LLMProvider:
         lowered = name.lower()
         if not self.settings.allows_provider(lowered):
+            if lowered in {"claude_code", "codex_cli"}:
+                raise ValueError("CLI providers send context to cloud services. Enable ALLOW_THIRD_PARTY_LLM to use them in confidentiality mode.")
             return MockProvider(self.settings.primary_model)
+        if lowered in {"claude_code", "codex_cli"}:
+            return CLIProvider(
+                provider_name=lowered,
+                command=self.settings.claude_code_command if lowered == "claude_code" else self.settings.codex_cli_command,
+                model_name=self.settings.claude_code_model if lowered == "claude_code" else self.settings.codex_cli_model,
+                timeout_seconds=self.settings.cli_timeout_seconds,
+            )
         if lowered == "openai":
             return OpenAIProvider(api_key=self.settings.openai_api_key, model_name=self.settings.openai_model)
         if lowered == "gemini":

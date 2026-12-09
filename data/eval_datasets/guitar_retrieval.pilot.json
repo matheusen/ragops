@@ -1,0 +1,10 @@
+[
+  {"query":"Quantas partituras completas e trechos anotados tem AnimeTAB?","expected_title_contains":["AnimeTAB"],"expected_page_numbers":[1,2,7],"must_include_terms":["412","547"],"collection":"books","top_k":5},
+  {"query":"Como o TABprocessor extrai a linha de baixo e a melodia?","expected_title_contains":["AnimeTAB"],"expected_page_numbers":[4],"collection":"books","top_k":5},
+  {"query":"Which musical sections are annotated in the AnimeTAB score clips?","expected_title_contains":["AnimeTAB"],"expected_page_numbers":[1,2,7],"must_include_terms":["chorus","bridge"],"collection":"books","top_k":5},
+  {"query":"Qual conjunto contém gravações de 240 tablaturas de guitarra elétrica renderizadas com timbres diferentes?","expected_title_contains":["EGDB"],"expected_page_numbers":[1],"must_include_terms":["240"],"collection":"books","top_k":5},
+  {"query":"Qual método representa o início e o fim de notas com NOTE_ON_PITCH e NOTE_OFF_PITCH e aplica uma máscara na decodificação?","expected_title_contains":["Explicit Note-Event Tokenization"],"expected_page_numbers":[1],"must_include_terms":["NOTE_ON_PITCH","NOTE_OFF_PITCH"],"collection":"books","top_k":5},
+  {"query":"Which tablature model uses control for tuning and capo, and benchmarks playability on DadaGP, GuitarToday and Leduc?","expected_title_contains":["Fretting-Transformer"],"expected_page_numbers":[1,2],"must_include_terms":["GuitarToday","capo"],"collection":"books","top_k":5},
+  {"query":"Qual artigo propõe FretNet para estimar contornos contínuos de altura na transcrição de guitarra?","expected_title_contains":["FretNet"],"expected_page_numbers":[1,2],"collection":"books","top_k":5},
+  {"query":"Qual artigo descreve a tokenização de partituras GuitarPro com PyGuitarPro?","expected_title_contains":["DadaGP"],"expected_page_numbers":[3],"must_include_terms":["PyGuitarPro"],"collection":"books","top_k":5}
+]

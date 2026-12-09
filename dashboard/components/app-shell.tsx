@@ -505,7 +505,7 @@ export function AppShell({ children, initialTheme }: { children: React.ReactNode
                   onChange={(e) => setQkProvider(e.target.value)}
                   disabled={qkLoading}
                 >
-                  {["mock", "ollama", "ollm", "openai", "gemini"].map((p) => (
+                  {["mock", "ollama", "ollm", "openai", "gemini", "codex_cli", "claude_code"].map((p) => (
                     <option key={p} value={p}>{p}</option>
                   ))}
                 </select>

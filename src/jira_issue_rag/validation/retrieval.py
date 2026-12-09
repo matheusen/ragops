@@ -42,7 +42,11 @@ class HybridRetriever:
         self.settings = settings
         self.qdrant = QdrantStore(settings) if settings and settings.enable_external_retrieval else None
         self.neo4j = Neo4jGraphStore(settings) if settings and settings.enable_graphrag else None  # type: ignore[attr-defined]
-        self.reranker = Reranker() if not settings or settings.enable_reranker else None
+        self.reranker = None
+        if settings is None:
+            self.reranker = Reranker()
+        elif settings.enable_reranker:
+            self.reranker = Reranker(settings.issue_reranker, settings.multilingual_reranker_model)
 
     def build_query(self, issue: IssueCanonical, attachment_facts: AttachmentFacts, rules: RuleEvaluation) -> str:
         parts = [

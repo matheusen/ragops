@@ -10,6 +10,8 @@ import type { ActiveProviderConfig, MongoStatus, SettingItem, SettingsGroup } fr
 // ─────────────────────────────────────────────
 
 const PROVIDER_LABELS: Record<string, string> = {
+  codex_cli: "Codex CLI",
+  claude_code: "Claude Code CLI",
   openai: "OpenAI",
   gemini: "Google Gemini",
   ollama: "Ollama (local)",
@@ -26,6 +28,8 @@ const PROVIDER_COLOR: Record<string, string> = {
 };
 
 const MODEL_PRESETS: Record<string, string[]> = {
+  codex_cli: [],
+  claude_code: ["sonnet", "opus", "haiku"],
   openai: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o3", "o4-mini"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro"],
   ollama: ["llama3", "llama3.1", "llama3.2", "mistral", "phi3", "gemma3", "qwen2.5"],
