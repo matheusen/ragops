@@ -123,6 +123,7 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
                   defaultValue={selectedProvider === provider ? model : presets[0] ?? ""}
                   key={selectedProvider}
                 >
+                  {selectedProvider === "codex_cli" && <option value="">CLI default</option>}
                   {presets.map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
