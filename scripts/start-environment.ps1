@@ -152,7 +152,7 @@ if (-not $SkipApi) {
         Start-ManagedProcess `
             -Name "api-$ApiPort" `
             -FilePath $venvPython `
-            -ArgumentList @("-m", "uvicorn", "jira_issue_rag.main:app", "--reload", "--host", "0.0.0.0", "--port", "$ApiPort") `
+            -ArgumentList @("-m", "uvicorn", "ragops.main:app", "--reload", "--host", "0.0.0.0", "--port", "$ApiPort") `
             -WorkingDirectory $RepoPath `
             -Port $ApiPort
     }

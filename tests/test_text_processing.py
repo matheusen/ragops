@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from jira_issue_rag.knowledge import text_processing as tp
+from ragops.knowledge import text_processing as tp
 
 
 class StopwordsAndTopicsTest(unittest.TestCase):

@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Infraestrutura — Jira Issue Validation RAG
+# Infraestrutura — RAG Ops
 #
 # Subir tudo (sem GPU):              docker compose up -d
 # Isso sobe: Qdrant, Neo4j, MongoDB e Ollama.

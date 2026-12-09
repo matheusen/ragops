@@ -258,7 +258,7 @@ def main() -> None:
             r.raise_for_status()
         except Exception as e:
             console.print(f"[red]Backend inacessível em {args.api}: {e}[/]")
-            console.print("[dim]Inicie o backend com:  uvicorn jira_issue_rag.main:app --reload[/]")
+            console.print("[dim]Inicie o backend com:  uvicorn ragops.main:app --reload[/]")
             sys.exit(1)
 
     total_ok     = 0

@@ -341,13 +341,13 @@ Execute a partir da raiz do repositório com o venv ativo:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-python -m uvicorn jira_issue_rag.main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn ragops.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 Se o PowerShell ainda estiver a usar outro Python instalado na maquina, rode directamente com o interpreter da venv:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn jira_issue_rag.main:app --reload --host 0.0.0.0 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn ragops.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 A API sobe em `http://localhost:8000`. Documentacao interativa disponivel em:

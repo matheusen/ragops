@@ -82,8 +82,8 @@ class KnowledgeLinksIntegrationTest(unittest.TestCase):
             "DEFAULT_PROVIDER": "mock",
             "API_AUTH_TOKEN": "",
         })
-        from jira_issue_rag.core.config import get_settings
-        from jira_issue_rag.knowledge.store import ArticleStore
+        from ragops.core.config import get_settings
+        from ragops.knowledge.store import ArticleStore
 
         cls.settings = get_settings()
         cls.store = ArticleStore(cls.settings)
@@ -91,7 +91,7 @@ class KnowledgeLinksIntegrationTest(unittest.TestCase):
         for name in ("books", "articles"):
             httpx.delete(f"{QDRANT}/collections/{name}")
         cls.store._invalidate_collection_cache()
-        from jira_issue_rag.knowledge import _common
+        from ragops.knowledge import _common
         _common._ENSURED_COLLECTIONS.clear()
 
         book_a = kdir / "sistemas-de-dados.pdf"
@@ -186,7 +186,7 @@ class KnowledgeLinksIntegrationTest(unittest.TestCase):
     def test_api_routes(self) -> None:
         from fastapi.testclient import TestClient
 
-        from jira_issue_rag.main import app
+        from ragops.main import app
 
         client = TestClient(app)
         prefix = self.settings.api_prefix

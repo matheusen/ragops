@@ -50,8 +50,8 @@ def _run() -> list[str]:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
 
-    from jira_issue_rag.core.config import get_settings
-    from jira_issue_rag.knowledge.store import ArticleStore
+    from ragops.core.config import get_settings
+    from ragops.knowledge.store import ArticleStore
 
     SRC = SCRATCH / "src_docs"
     shutil.rmtree(SRC, ignore_errors=True)
@@ -196,7 +196,7 @@ def _run() -> list[str]:
 
     # 6. API (upload job, segurança, ask)
     from fastapi.testclient import TestClient
-    import jira_issue_rag.main as main
+    import ragops.main as main
 
     client = TestClient(main.app)
     response = client.post(
@@ -230,7 +230,7 @@ def _run() -> list[str]:
     check("DELETE documento", deleted.status_code == 200 and deleted.json()["points_deleted"] > 0, deleted.json())
 
     # 8. Ollama explícito sem o modelo -> erro claro (não cai para hashing em silêncio)
-    from jira_issue_rag.infra.embeddings import EmbeddingError, EmbeddingService
+    from ragops.infra.embeddings import EmbeddingError, EmbeddingService
 
     strict = settings.model_copy(update={"embedding_provider": "ollama", "ollama_embedding_model": "modelo-que-nao-existe"})
     try:

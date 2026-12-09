@@ -7,11 +7,11 @@ import unittest
 from collections import defaultdict
 from pathlib import Path
 
-from jira_issue_rag.api.routes.knowledge import _diversify_by_document, _drop_weak
-from jira_issue_rag.knowledge import text_processing as tp
-from jira_issue_rag.knowledge.linking import LinkingMixin, chunk_point_id
-from jira_issue_rag.knowledge.store import ArticleStore
-from jira_issue_rag.shared.models import ArticleSearchResult
+from ragops.api.routes.knowledge import _diversify_by_document, _drop_weak
+from ragops.knowledge import text_processing as tp
+from ragops.knowledge.linking import LinkingMixin, chunk_point_id
+from ragops.knowledge.store import ArticleStore
+from ragops.shared.models import ArticleSearchResult
 
 
 def _result(doc: str, score: float, idx: int = 0) -> ArticleSearchResult:
@@ -157,28 +157,32 @@ class LinkStrengthTest(unittest.TestCase):
 
 
 class LegacyCheckpointTest(unittest.TestCase):
-    def test_checkpoint_pickled_with_old_module_path_still_loads(self) -> None:
+    def _assert_legacy_module_loads(self, legacy_name: str) -> None:
         import sys
         import types
 
-        from jira_issue_rag.validation import file_checkpoint
+        from ragops.validation import file_checkpoint
 
         # Grava o checkpoint como a versão antiga gravava: a fábrica do defaultdict
-        # morava em jira_issue_rag.services.file_checkpoint (módulo que não existe mais).
-        legacy_name = "jira_issue_rag.services.file_checkpoint"
-        legacy = types.ModuleType(legacy_name)
+        # morava num módulo do pacote antigo (jira_issue_rag), que não existe mais.
+        parts = legacy_name.split(".")
+        registered = []
+        for idx in range(1, len(parts) + 1):
+            name = ".".join(parts[:idx])
+            sys.modules[name] = types.ModuleType(name)
+            registered.append(name)
 
         def _thread_store():
             return defaultdict(dict)
 
         _thread_store.__module__ = legacy_name
         _thread_store.__qualname__ = "_thread_store"
-        legacy._thread_store = _thread_store
-        sys.modules[legacy_name] = legacy
+        sys.modules[legacy_name]._thread_store = _thread_store
         try:
             raw = pickle.dumps({"storage": defaultdict(_thread_store), "writes": {}, "blobs": {}})
         finally:
-            del sys.modules[legacy_name]
+            for name in registered:
+                del sys.modules[name]
         self.assertIn(legacy_name.encode(), raw)
         with self.assertRaises(ModuleNotFoundError):
             pickle.loads(raw)
@@ -189,6 +193,12 @@ class LegacyCheckpointTest(unittest.TestCase):
             saver = file_checkpoint.PersistentFileSaver(path)
             self.assertIsInstance(saver.storage, defaultdict)
             self.assertIs(saver.storage.default_factory, file_checkpoint._thread_store)
+
+    def test_checkpoint_pickled_with_old_services_path_still_loads(self) -> None:
+        self._assert_legacy_module_loads("jira_issue_rag.services.file_checkpoint")
+
+    def test_checkpoint_pickled_with_old_package_name_still_loads(self) -> None:
+        self._assert_legacy_module_loads("jira_issue_rag.validation.file_checkpoint")
 
 
 if __name__ == "__main__":

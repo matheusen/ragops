@@ -17,7 +17,7 @@ def main() -> None:
     src_path = project_root / "src"
     sys.path.insert(0, str(src_path))
 
-    from jira_issue_rag.main import app
+    from ragops.main import app
 
     uvicorn.run(app, host=args.host, port=args.port)
 

@@ -1,7 +1,7 @@
 import { getApiBase } from "@/lib/api-base";
 
 // Tipos e chamadas da base de conhecimento (biblioteca, leitor e mindmap).
-// Espelham os modelos de src/jira_issue_rag/shared/models.py.
+// Espelham os modelos de src/ragops/shared/models.py.
 
 export const API_BASE = getApiBase();
 
