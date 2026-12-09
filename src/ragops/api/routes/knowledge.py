@@ -17,7 +17,7 @@ from ragops.api.deps import (
     get_article_store,
     get_workflow,
 )
-from ragops.core.config import Settings, get_settings
+from ragops.core.config import PROJECT_ROOT, Settings, get_settings
 from ragops.knowledge.jobs import get_job_manager
 from ragops.knowledge.store import ArticleStore, KnowledgeBackendUnavailable
 from ragops.shared.models import (
@@ -265,6 +265,43 @@ def delete_knowledge_document(
         raise HTTPException(status_code=503, detail="Qdrant indisponível")
     deleted = store.delete_document(doc_id)
     return {"doc_id": doc_id, "points_deleted": deleted}
+
+
+@router.post(
+    "/knowledge/documents/{doc_id}/reindex",
+    response_model=KnowledgeUploadJob,
+    tags=["knowledge"],
+    summary="Reindexar um documento já existente (em segundo plano)",
+    description=(
+        "Reabre o arquivo original (`source_path`) e ingere de novo, substituindo a versão anterior. "
+        "Use depois de ligar a descrição de imagens (`ENABLE_IMAGE_DESCRIPTION`) ou de trocar o modelo de "
+        "embeddings. Devolve um job; consulte `GET /knowledge/upload-jobs/{job_id}`."
+    ),
+)
+def reindex_knowledge_document(
+    doc_id: str,
+    store: ArticleStore = Depends(get_article_store),
+    settings: Settings = Depends(get_settings),
+) -> KnowledgeUploadJob:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", doc_id):
+        raise HTTPException(status_code=400, detail="doc_id inválido")
+    if not store._qdrant_available():
+        raise HTTPException(status_code=503, detail="Qdrant indisponível")
+    found = store.find_document(doc_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Documento não encontrado na base.")
+    collection, payload = found
+    source_path = str(payload.get("source_path") or "")
+    path = Path(source_path) if source_path else None
+    if path is not None and not path.is_absolute():
+        path = PROJECT_ROOT / path
+    if path is None or not path.is_file():
+        raise HTTPException(
+            status_code=409,
+            detail="O arquivo original não está mais no disco: reenvie o documento pela página de ingestão.",
+        )
+    title = str(payload.get("title") or path.stem)
+    return get_job_manager().submit(settings, [(path, title)], collection, replaces={path.name: doc_id})
 
 
 @router.get(

@@ -211,16 +211,19 @@ class IngestionMixin:
         # ── 3. Imagens (opcional) — filtradas, deduplicadas e com limite ─────
         image_points: list[dict[str, Any]] = []
         if self.settings.enable_pdf_image_extraction and path.suffix.lower() == ".pdf":
+            image_notes: list[str] = []
             try:
                 image_records = self._extract_pdf_images(
                     pdf_path=path,
                     doc_id=doc_id,
                     monkeyocr_output_dir=extraction_report.get("output_dir", ""),
                     markdown_text=raw_text if extraction_report.get("selected_engine") == "monkeyocr" else "",
+                    notes=image_notes,
                 )
             except Exception as exc:
                 image_records = []
                 warnings.append(f"Extração de imagens falhou: {exc}")
+            warnings.extend(image_notes)
             searchable = [record for record in image_records if record.figure_caption or record.table_title]
             skipped = len(image_records) - len(searchable)
             if skipped:

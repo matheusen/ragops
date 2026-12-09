@@ -15,6 +15,7 @@ import {
   plural,
   queryTerms,
   readerHref,
+  reindexDocument,
   splitByRelevance,
 } from "@/lib/knowledge";
 import "@/app/knowledge.css";
@@ -122,6 +123,7 @@ export function KnowledgeLibrary() {
   const [filter, setFilter] = useState("");
   const [showWeak, setShowWeak] = useState(false);
   const restoredProvider = useRef(false);
+  const [reindexing, setReindexing] = useState<Record<string, { state: "running" | "done" | "error"; message: string }>>({});
 
   useEffect(() => {
     knowledgeApi.documents().then(setDocs).catch((e: Error) => setDocsError(e.message));
@@ -166,6 +168,24 @@ export function KnowledgeLibrary() {
     },
     [scope, provider, router],
   );
+
+  const reindex = useCallback(async (doc: DocNode) => {
+    setReindexing((prev) => ({ ...prev, [doc.doc_id]: { state: "running", message: "Reindexando… pode levar alguns minutos" } }));
+    try {
+      const result = await reindexDocument(doc.doc_id);
+      const warning = result.warnings?.[0];
+      setReindexing((prev) => ({
+        ...prev,
+        [doc.doc_id]: {
+          state: "done",
+          message: `${plural(result.chunks_indexed, "trecho", "trechos")} indexados${warning ? ` · ⚠ ${warning}` : ""}`,
+        },
+      }));
+      knowledgeApi.documents().then(setDocs).catch(() => {});
+    } catch (e) {
+      setReindexing((prev) => ({ ...prev, [doc.doc_id]: { state: "error", message: (e as Error).message } }));
+    }
+  }, []);
 
   // Na chegada: restaura a última busca/pergunta (voltando do leitor, com ou sem ?q= na URL) ou,
   // se a URL pede outra consulta (ex.: "Buscar em todos os livros" no leitor, assuntos do mapa), executa.
@@ -376,7 +396,23 @@ export function KnowledgeLibrary() {
               <div className="kl-book__actions">
                 <Link className="kb-btn kb-btn--sm" href={readerHref(doc.doc_id)}>Ler</Link>
                 <Link className="kb-btn kb-btn--ghost kb-btn--sm" href={`/mindmap?doc=${encodeURIComponent(doc.doc_id)}`}>Conexões no mapa</Link>
+                <button
+                  type="button"
+                  className="kb-btn kb-btn--ghost kb-btn--sm"
+                  disabled={!doc.has_file || reindexing[doc.doc_id]?.state === "running"}
+                  title={doc.has_file
+                    ? "Reabre o PDF original e indexa de novo, incluindo as imagens descritas pelo modelo de visão"
+                    : "O arquivo original não está no disco: reenvie o documento pela página de ingestão"}
+                  onClick={() => void reindex(doc)}
+                >
+                  {reindexing[doc.doc_id]?.state === "running" ? "Reindexando…" : "Reindexar"}
+                </button>
               </div>
+              {reindexing[doc.doc_id] && (
+                <p className={reindexing[doc.doc_id].state === "error" ? "kb-error" : "kl-hint"} role="status">
+                  {reindexing[doc.doc_id].message}
+                </p>
+              )}
             </article>
           ))}
         </div>
