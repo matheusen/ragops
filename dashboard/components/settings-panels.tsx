@@ -20,6 +20,8 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const PROVIDER_COLOR: Record<string, string> = {
+  codex_cli: "#111827",
+  claude_code: "#d97757",
   openai: "#10a37f",
   gemini: "#4285f4",
   ollama: "#e05d2a",
@@ -101,6 +103,8 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
               value={selectedProvider}
               onChange={(e) => setSelectedProvider(e.target.value)}
             >
+              <option value="codex_cli">Codex CLI</option>
+              <option value="claude_code">Claude Code CLI</option>
               <option value="openai">OpenAI</option>
               <option value="gemini">Google Gemini</option>
               <option value="ollama">Ollama (local)</option>
@@ -123,7 +127,11 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
-                <span className="apb__hint">or type a custom value below</span>
+                <span className="apb__hint">
+                  {selectedProvider === "codex_cli"
+                    ? "leave blank to use the Codex CLI default model"
+                    : "or type a custom value below"}
+                </span>
                 <input
                   name="model"
                   className="apb__input"

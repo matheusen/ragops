@@ -164,7 +164,7 @@ export async function saveProviderConfigAction(
     const modelKey = modelKeyMap[provider];
     if (modelKey && (model || provider === "codex_cli")) await saveSetting(modelKey, model);
     revalidatePath("/settings");
-    return { status: "success", message: `Provider set to ${provider} / ${model || "(mock)"}` };
+    return { status: "success", message: `Provider set to ${provider} / ${model || (provider === "mock" ? "(mock)" : "(CLI default)")}` };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to save provider config";
     return { status: "error", message };
