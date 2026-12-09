@@ -16,6 +16,14 @@ from ragops.knowledge._common import (
 )
 
 
+_IMAGE_DESCRIPTION_PROMPT = (
+    "Describe this image extracted from a technical book or document. "
+    "State the type (diagram, chart, graph, screenshot, figure, table, photo), "
+    "the main subject, key labels, technical concepts, and any data shown. "
+    "Be specific and detailed so the description is searchable. Max 3 sentences."
+)
+
+
 class ExtractionMixin:
     # ── Text extraction & chunking ────────────────────────────────────────────
 
@@ -252,6 +260,7 @@ class ExtractionMixin:
         doc_id: str,
         monkeyocr_output_dir: str = "",
         markdown_text: str = "",
+        notes: list[str] | None = None,
     ) -> list[_ChunkRecord]:
         """Extrai imagens relevantes de um PDF como _ChunkRecord(chunk_kind="figure").
 
@@ -276,7 +285,10 @@ class ExtractionMixin:
         image_suffixes = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
         limit = max(0, int(self.settings.max_pdf_images_per_doc))
         describe_budget = [max(0, int(self.settings.max_image_descriptions_per_doc))]
-        can_describe = bool(self.settings.enable_image_description) and self.settings.allows_provider("gemini")
+        describer = (self.settings.image_description_provider or "ollama").strip().lower()
+        can_describe = bool(self.settings.enable_image_description) and self.settings.allows_provider(
+            "gemini" if describer == "gemini" else "ollama"
+        )
         seen_hashes: set[str] = set()
         records: list[_ChunkRecord] = []
 
@@ -305,7 +317,9 @@ class ExtractionMixin:
             describe = can_describe and describe_budget[0] > 0
             if describe:
                 describe_budget[0] -= 1
-            content, description = self._build_figure_content(dest, caption, pdf_path.stem, page_num, describe=describe)
+            content, description = self._build_figure_content(
+                dest, caption, pdf_path.stem, page_num, describe=describe, notes=notes
+            )
             label = caption or (description[:180] if description else "")
             records.append(_ChunkRecord(
                 content=content,
@@ -375,19 +389,74 @@ class ExtractionMixin:
         page_num: int | None,
         *,
         describe: bool = False,
+        notes: list[str] | None = None,
     ) -> tuple[str, str]:
         """Texto indexável de uma imagem: descrição (visão) + legenda. Retorna (conteúdo, descrição).
 
         Sem descrição e sem legenda o conteúdo fica vazio e a imagem não é indexada
         (antes virava um chunk "Documento: X | Página: N | Arquivo: ..." que só poluía a busca).
         """
-        description = self._describe_image_gemini(image_path) if describe else ""
+        description = self._describe_image(image_path, notes) if describe else ""
         parts: list[str] = []
         if description:
             parts.append(description)
         if caption:
             parts.append(f"Legenda: {caption}")
         return " ".join(parts).strip(), description
+
+    def _describe_image(self, image_path: Path, notes: list[str] | None = None) -> str:
+        """Descreve uma imagem com o provedor configurado (IMAGE_DESCRIPTION_PROVIDER).
+
+        Falhas não derrubam a ingestão, mas deixam uma nota em `notes` (a primeira de cada tipo)
+        para virar aviso no resultado: sem isso a imagem some do índice em silêncio.
+        """
+        provider = (self.settings.image_description_provider or "ollama").strip().lower()
+        try:
+            if provider == "gemini":
+                text = self._describe_image_gemini(image_path)
+                if not text:
+                    raise RuntimeError("sem resposta do Gemini (confira GEMINI_API_KEY ou GOOGLE_APPLICATION_CREDENTIALS)")
+            else:
+                text = self._describe_image_ollama(image_path)
+                if not text:
+                    raise RuntimeError(f"o modelo {self.settings.ollama_vision_model} respondeu vazio")
+            return text
+        except Exception as exc:
+            message = f"Descrição de imagem via {provider} falhou: {exc}"
+            logger.warning(message)
+            if notes is not None and message not in notes:
+                notes.append(message)
+            return ""
+
+    def _describe_image_ollama(self, image_path: Path) -> str:
+        """Descreve uma imagem com um modelo de visão local no Ollama (padrão: gemma4)."""
+        import base64 as _b64
+
+        model = self.settings.ollama_vision_model
+        base = self.settings.ollama_base_url.rstrip("/")
+        payload = {
+            "model": model,
+            "stream": False,
+            "think": False,
+            "options": {"num_predict": 240, "temperature": 0.2},
+            "messages": [
+                {
+                    "role": "user",
+                    "content": _IMAGE_DESCRIPTION_PROMPT,
+                    "images": [_b64.b64encode(image_path.read_bytes()).decode("utf-8")],
+                }
+            ],
+        }
+        timeout = httpx.Timeout(connect=10.0, read=float(self.settings.image_description_timeout_seconds), write=60.0, pool=10.0)
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(f"{base}/api/chat", json=payload)
+        except httpx.ConnectError as exc:
+            raise RuntimeError(f"Ollama indisponível em {base}") from exc
+        if resp.status_code == 404:
+            raise RuntimeError(f"modelo '{model}' não encontrado no Ollama (rode: ollama pull {model})")
+        resp.raise_for_status()
+        return str((resp.json().get("message") or {}).get("content") or "").strip()
 
     def _describe_image_gemini(self, image_path: Path) -> str:
         """Descreve uma imagem via Gemini Vision (Vertex AI ou chave direta).
@@ -403,12 +472,7 @@ class ExtractionMixin:
         except Exception:
             return ""
 
-        prompt = (
-            "Describe this image extracted from a technical book or document. "
-            "State the type (diagram, chart, graph, screenshot, figure, table, photo), "
-            "the main subject, key labels, technical concepts, and any data shown. "
-            "Be specific and detailed so the description is searchable. Max 3 sentences."
-        )
+        prompt = _IMAGE_DESCRIPTION_PROMPT
 
         payload: dict = {
             "contents": [

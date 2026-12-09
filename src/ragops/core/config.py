@@ -159,6 +159,11 @@ class Settings(BaseSettings):
     # Se ENABLE_IMAGE_DESCRIPTION=true, chama Gemini para descrever cada imagem (custo extra).
     enable_pdf_image_extraction: bool = Field(default=False, alias="ENABLE_PDF_IMAGE_EXTRACTION")
     enable_image_description: bool = Field(default=False, alias="ENABLE_IMAGE_DESCRIPTION")
+    # Quem descreve as imagens: "ollama" (local, padrão — nada sai da máquina) ou "gemini" (nuvem).
+    image_description_provider: str = Field(default="ollama", alias="IMAGE_DESCRIPTION_PROVIDER")
+    ollama_vision_model: str = Field(default="gemma4:latest", alias="OLLAMA_VISION_MODEL")
+    # A primeira chamada carrega o modelo na GPU (minutos); as seguintes levam segundos.
+    image_description_timeout_seconds: int = Field(default=300, ge=10, alias="IMAGE_DESCRIPTION_TIMEOUT_SECONDS")
     # Filtros para nao indexar icones/logos e nao gastar uma chamada de visao por enfeite.
     pdf_image_min_bytes: int = Field(default=8000, alias="PDF_IMAGE_MIN_BYTES")
     pdf_image_min_side: int = Field(default=120, alias="PDF_IMAGE_MIN_SIDE")
