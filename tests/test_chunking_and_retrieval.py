@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import unittest
 
-from jira_issue_rag.core.config import Settings
-from jira_issue_rag.knowledge.store import ArticleStore
-from jira_issue_rag.shared.models import ArticleSearchResult, GraphUsefulnessAssessment
+from ragops.core.config import Settings
+from ragops.knowledge.store import ArticleStore
+from ragops.shared.models import ArticleSearchResult, GraphUsefulnessAssessment
 
 BODY = (
     "Leader based replication keeps copies of data on several machines connected by a network. "

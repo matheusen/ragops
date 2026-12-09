@@ -5,11 +5,11 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from jira_issue_rag.core.config import Settings
-from jira_issue_rag.providers.cli_provider import CLIProvider
-from jira_issue_rag.validation.decision import ProviderRouter
-from jira_issue_rag.flows.runner import describe_flow, settings_from_flow
-from jira_issue_rag.shared.models import FlowNodeState
+from ragops.core.config import Settings
+from ragops.providers.cli_provider import CLIProvider
+from ragops.validation.decision import ProviderRouter
+from ragops.flows.runner import describe_flow, settings_from_flow
+from ragops.shared.models import FlowNodeState
 
 
 def fake_cli(answer="response", stderr="", returncode=0, write_output=True):

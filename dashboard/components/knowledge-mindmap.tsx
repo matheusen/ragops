@@ -649,7 +649,7 @@ export function KnowledgeMindmap() {
         <div className="mm-error__title">{isConn ? "A API não respondeu" : "Erro ao carregar o mapa"}</div>
         <div className="mm-error__text">{error}</div>
         {isConn && (
-          <pre className="mm-error__cmd">{`.\\.venv\\Scripts\\python.exe -m uvicorn jira_issue_rag.main:app --reload --port 8000\n# porta diferente? defina BACKEND_URL em dashboard/.env.local`}</pre>
+          <pre className="mm-error__cmd">{`.\\.venv\\Scripts\\python.exe -m uvicorn ragops.main:app --reload --port 8000\n# porta diferente? defina BACKEND_URL em dashboard/.env.local`}</pre>
         )}
       </div>
     );

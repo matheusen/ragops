@@ -3,9 +3,9 @@ requires = ["setuptools>=69", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "jira-issue-rag"
+name = "ragops"
 version = "0.1.0"
-description = "Issue-centric evidence RAG for Jira bug validation and readiness assessment"
+description = "Generic RAG platform: knowledge ingestion, hybrid retrieval, graph, evaluation and evidence-based LLM workflows"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

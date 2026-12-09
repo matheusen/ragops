@@ -121,20 +121,20 @@ flowchart LR
 
 ### 1. API Layer
 
-- Arquivo principal: `src/jira_issue_rag/api/routes.py`
+- Arquivo principal: `src/ragops/api/routes.py`
 - Responsavel por expor endpoints de validacao, Jira, indexacao, prompts e avaliacao.
 - A API delega toda a orquestracao para `ValidationWorkflow`.
 
 ### 2. Workflow Layer
 
-- Arquivo principal: `src/jira_issue_rag/validation/workflow.py`
+- Arquivo principal: `src/ragops/validation/workflow.py`
 - Centraliza o fluxo de validacao.
 - Decide entre execucao direta ou execucao via LangGraph.
 - Reune artefatos, regras, retrieval, prompts, provider e auditoria.
 
 ### 3. Prompt Layer
 
-- Catalogo: `src/jira_issue_rag/infra/prompt_catalog.py`
+- Catalogo: `src/ragops/infra/prompt_catalog.py`
 - Pasta de prompts: `prompts/`
 - Cada prompt e um arquivo JSON com:
   - `name`
@@ -289,27 +289,27 @@ flowchart TD
 ### Jira Cloud
 
 - Fonte opcional para buscar issue, comentarios, changelog e anexos.
-- Implementado em `src/jira_issue_rag/validation/jira.py`.
+- Implementado em `src/ragops/validation/jira.py`.
 
 ### Vertex AI Gemini
 
-- Implementado em `src/jira_issue_rag/providers/gemini_provider.py`.
+- Implementado em `src/ragops/providers/gemini_provider.py`.
 - Autenticacao via service account JSON configurado por `GOOGLE_APPLICATION_CREDENTIALS`.
 
 ### OpenAI
 
-- Implementado em `src/jira_issue_rag/providers/openai_provider.py`.
+- Implementado em `src/ragops/providers/openai_provider.py`.
 
 ### Qdrant
 
-- Implementado em `src/jira_issue_rag/validation/qdrant_store.py`.
+- Implementado em `src/ragops/validation/qdrant_store.py`.
 
 ## Estrutura de Pastas
 
 A estrutura completa e comentada está no [README](../README.md#estrutura-do-repositório). Resumo do backend:
 
 ```text
-src/jira_issue_rag/
+src/ragops/
 |-- main.py              # app FastAPI, middlewares (token, CORS), lifespan
 |-- api/
 |   |-- deps.py          # dependências compartilhadas (stores, workflow, MongoDB)

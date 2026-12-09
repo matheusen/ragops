@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from jira_issue_rag.knowledge.graph import build_knowledge_graph
+from ragops.knowledge.graph import build_knowledge_graph
 
 
 def _payloads(doc_id: str, title: str, sections: list[tuple[str, list[str]]], chunks_per_section: int = 4) -> list[dict]:

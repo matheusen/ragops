@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import unittest
 
-from jira_issue_rag.core.config import Settings
-from jira_issue_rag.infra.embeddings import EmbeddingError, EmbeddingService
+from ragops.core.config import Settings
+from ragops.infra.embeddings import EmbeddingError, EmbeddingService
 
 
 class EmbeddingsTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class EmbeddingsTest(unittest.TestCase):
 class UploadNameTest(unittest.TestCase):
     def setUp(self) -> None:
         try:
-            from jira_issue_rag.api.routes.knowledge import _safe_upload_name
+            from ragops.api.routes.knowledge import _safe_upload_name
         except ImportError as exc:  # dependências da API não instaladas
             self.skipTest(f"API indisponível: {exc}")
         self.safe = _safe_upload_name

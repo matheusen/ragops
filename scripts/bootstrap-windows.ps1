@@ -98,7 +98,7 @@ try {
     Step 'Preparando dashboard'
     Push-Location (Join-Path $repo 'dashboard')
     try {
-        $lockHash = (Get-FileHash -LiteralPath 'package-lock.json' -Algorithm SHA256).Hash
+        $lockHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes((Resolve-Path 'package-lock.json')))).Replace('-', '')
         $stamp = Join-Path $runtime 'npm-lock.sha256'
         if (-not (Test-Path 'node_modules') -or -not (Test-Path $stamp) -or
             (Get-Content -LiteralPath $stamp -Raw).Trim() -ne $lockHash) {
@@ -154,17 +154,39 @@ try {
         Run 'docker.exe' @('compose', 'up', '-d', 'neo4j')
     }
     Wait-Http 'http://localhost:6333/collections'
-    & docker.exe compose up -d minio minio-init
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'MinIO opcional indisponivel. Os PDFs originais continuam na pasta local.' }
-    elseif ($createdEnv) { Set-NewEnvValue 'MINIO_ENDPOINT' 'http://localhost:9000' }
+    # MinIO e opcional (as imagens minio/* deixaram de ser publicadas no Docker Hub): so sobe se o .env pedir.
+    if (Select-String -LiteralPath '.env' -Pattern '^MINIO_ENDPOINT=\S+' -Quiet) {
+        & docker.exe compose up -d minio minio-init
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'MinIO indisponivel. Os PDFs originais continuam na pasta local.' }
+    } else {
+        Write-Host 'MinIO desativado (MINIO_ENDPOINT vazio): os PDFs originais ficam na pasta local.'
+    }
 
     Step 'Preparando embeddings locais (bge-m3)'
-    if (-not (Port-Open 11434)) {
+    # Porta do Ollama: a do .env (OLLAMA_BASE_URL) ou 11434. O Docker Model Runner (Docker Desktop > Settings > AI >
+    # host-side TCP) pode ocupar 127.0.0.1:11434 e responder no lugar do Ollama, tentando baixar "ai/bge-m3" do Docker Hub.
+    # Nesse caso o Ollama do projeto sobe numa porta propria (11435) e o .env passa a apontar para ela.
+    $ollamaPort = 11434
+    $envMatch = Select-String -LiteralPath '.env' -Pattern '^OLLAMA_BASE_URL=https?://[^:/\s]+:(\d+)' | Select-Object -First 1
+    if ($envMatch) { $ollamaPort = [int]$envMatch.Matches[0].Groups[1].Value }
+    $dockerOnOllamaPort = Get-NetTCPConnection -LocalPort $ollamaPort -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName -like 'com.docker*' } |
+        Select-Object -First 1
+    if ($dockerOnOllamaPort) {
+        $ollamaPort = 11435
+        Write-Warning "A porta 11434 esta com o Docker Model Runner. Usando o Ollama na porta $ollamaPort."
+    }
+    if ($ollamaPort -ne 11434) {
+        $env:OLLAMA_HOST = "127.0.0.1:$ollamaPort"
+        $env:OLLAMA_BASE_URL = "http://localhost:$ollamaPort"
+        Set-NewEnvValue 'OLLAMA_BASE_URL' $env:OLLAMA_BASE_URL
+    }
+    if (-not (Port-Open $ollamaPort)) {
         Start-Process -FilePath (Get-Command ollama.exe).Source -ArgumentList 'serve' -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $runtime 'ollama.out.log') -RedirectStandardError (Join-Path $runtime 'ollama.err.log')
     }
-    Wait-Http 'http://localhost:11434/api/tags'
-    $models = Invoke-RestMethod -Uri 'http://localhost:11434/api/tags' -TimeoutSec 10
+    Wait-Http "http://localhost:$ollamaPort/api/tags"
+    $models = Invoke-RestMethod -Uri "http://localhost:$ollamaPort/api/tags" -TimeoutSec 10
     if (-not (@($models.models | Where-Object { $_.name -match '^bge-m3(:|$)' }).Count)) {
         Run 'ollama.exe' @('pull', 'bge-m3')
     }

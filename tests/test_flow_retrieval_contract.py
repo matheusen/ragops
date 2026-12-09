@@ -4,12 +4,12 @@ from unittest.mock import Mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jira_issue_rag.api.routes.flows import router
-from jira_issue_rag.core.config import Settings, get_settings
-from jira_issue_rag.flows.runner import describe_flow, settings_from_flow
-from jira_issue_rag.shared.models import FlowNodeState, IssueCanonical, RetrievedEvidence, RuleEvaluation
-from jira_issue_rag.validation.distiller import DistillerService
-from jira_issue_rag.validation.qdrant_store import QdrantStore
+from ragops.api.routes.flows import router
+from ragops.core.config import Settings, get_settings
+from ragops.flows.runner import describe_flow, settings_from_flow
+from ragops.shared.models import FlowNodeState, IssueCanonical, RetrievedEvidence, RuleEvaluation
+from ragops.validation.distiller import DistillerService
+from ragops.validation.qdrant_store import QdrantStore
 
 
 def base_settings(**overrides):

@@ -1,4 +1,4 @@
-# Advanced Jira Issue Validation RAG
+# Advanced Evidence Validation RAG (Jira issues as the reference use case)
 
 Production-grade architecture for **validating Jira issues as real bugs**, checking **completeness/readiness for development**, and processing **multimodal evidence** such as logs, screenshots, PDFs, spreadsheets, and financial artifacts.
 

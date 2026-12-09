@@ -14,7 +14,7 @@ A arquitetura central segue a ideia de `facts first, judge later`: primeiro o si
 
 ## 1. Pipeline Base de Validacao
 
-O fluxo principal de validacao esta em `src/jira_issue_rag/validation/workflow.py`.
+O fluxo principal de validacao esta em `src/ragops/validation/workflow.py`.
 
 Etapas principais:
 
@@ -73,8 +73,8 @@ Tecnicas existentes:
 
 No codigo, isso aparece principalmente em:
 
-- `src/jira_issue_rag/validation/retrieval.py`
-- `src/jira_issue_rag/validation/qdrant_store.py`
+- `src/ragops/validation/retrieval.py`
+- `src/ragops/validation/qdrant_store.py`
 
 No canvas, essa tecnica aparece como `Hybrid BM25 + Dense`.
 
@@ -105,7 +105,7 @@ Objetivo:
 
 Arquivo principal:
 
-- `src/jira_issue_rag/infra/rerank.py`
+- `src/ragops/infra/rerank.py`
 
 ## 7. Distillation de Contexto
 
@@ -124,7 +124,7 @@ Objetivo:
 
 Arquivo principal:
 
-- `src/jira_issue_rag/validation/distiller.py`
+- `src/ragops/validation/distiller.py`
 
 ## 8. GraphRAG de Issues
 
@@ -153,7 +153,7 @@ Tecnicas de retrieval no grafo:
 
 Arquivo principal:
 
-- `src/jira_issue_rag/validation/neo4j_store.py`
+- `src/ragops/validation/neo4j_store.py`
 
 ## 9. GraphRAG de Artigos
 
@@ -177,7 +177,7 @@ Objetivo:
 
 Arquivo principal:
 
-- `src/jira_issue_rag/knowledge/store.py`
+- `src/ragops/knowledge/store.py`
 
 ## 10. Temporal GraphRAG
 
@@ -217,9 +217,9 @@ Objetivo:
 
 Arquivos principais:
 
-- `src/jira_issue_rag/validation/retrieval.py`
-- `src/jira_issue_rag/knowledge/store.py`
-- `src/jira_issue_rag/validation/neo4j_store.py`
+- `src/ragops/validation/retrieval.py`
+- `src/ragops/knowledge/store.py`
+- `src/ragops/validation/neo4j_store.py`
 
 ## 11. Orquestracao Agentic com LangGraph
 
@@ -248,7 +248,7 @@ Objetivo:
 
 Arquivo principal:
 
-- `src/jira_issue_rag/validation/langgraph_workflow.py`
+- `src/ragops/validation/langgraph_workflow.py`
 
 ## 12. Prompt Catalog e Prompt-Driven Execution
 
@@ -267,8 +267,8 @@ Tecnicas existentes:
 
 Arquivos principais:
 
-- `src/jira_issue_rag/infra/prompt_catalog.py`
-- `src/jira_issue_rag/validation/decision.py`
+- `src/ragops/infra/prompt_catalog.py`
+- `src/ragops/validation/decision.py`
 
 ## 13. Multi-Provider Routing
 

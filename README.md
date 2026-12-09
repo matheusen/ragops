@@ -3,7 +3,7 @@
 Duas aplicações sobre a mesma API FastAPI e o mesmo dashboard Next.js:
 
 - **Base de conhecimento**: você envia livros e artigos (PDF, TXT, MD) e pode buscar em todos de uma vez ou fazer perguntas com citações. Cada trecho abre o PDF na página certa, com as passagens do mesmo assunto **no próprio livro e nos outros** ao lado, e o mapa mostra como os livros se ligam. Guia: [docs/knowledge-base.md](docs/knowledge-base.md).
-- **Validação de issues do Jira**: um pipeline orientado a evidências (regras, recuperação vetorial, grafo e um juiz LLM) classifica bugs e avalia prontidão. Referência: [docs/validation-and-infrastructure.md](docs/validation-and-infrastructure.md).
+- **Validação orientada a evidências** (caso de referência: issues do Jira, via conector opcional): um pipeline orientado a evidências (regras, recuperação vetorial, grafo e um juiz LLM) classifica bugs e avalia prontidão. Referência: [docs/validation-and-infrastructure.md](docs/validation-and-infrastructure.md).
 
 Os provedores de LLM disponíveis são Ollama (local), OpenAI e Gemini. O modo confidencial vem ligado por padrão e não envia nada para terceiros sem liberação explícita no `.env`.
 
@@ -39,7 +39,7 @@ ollama pull bge-m3
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,storage]"
 copy .env.example .env        # ajuste QDRANT_URL, EMBEDDING_PROVIDER=ollama, OLLAMA_MODEL...
-.\.venv\Scripts\python.exe -m uvicorn jira_issue_rag.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m uvicorn ragops.main:app --reload --port 8000
 
 # 4. Dashboard (outro terminal)
 cd dashboard
@@ -98,7 +98,7 @@ acerto de documento e página, MRR, latência p95 e o reranker realmente usado.
 
 ```text
 ragops/
-├── src/jira_issue_rag/        # backend (pacote Python)
+├── src/ragops/        # backend (pacote Python)
 │   ├── main.py                # app FastAPI: middlewares, lifespan, handlers
 │   ├── api/
 │   │   ├── deps.py            # dependências compartilhadas (stores, workflow, MongoDB)

@@ -7,11 +7,11 @@ import math
 from collections import Counter
 from pathlib import Path
 
-from jira_issue_rag.core.config import get_settings
-from jira_issue_rag.infra.rerank import load_cross_encoder, reranker_status
-from jira_issue_rag.knowledge.store import ArticleStore
-from jira_issue_rag.shared.models import ArticleRetrievalEvaluationExample
-from jira_issue_rag.validation.qdrant_store import QdrantStore
+from ragops.core.config import get_settings
+from ragops.infra.rerank import load_cross_encoder, reranker_status
+from ragops.knowledge.store import ArticleStore
+from ragops.shared.models import ArticleRetrievalEvaluationExample
+from ragops.validation.qdrant_store import QdrantStore
 
 
 def main() -> None:

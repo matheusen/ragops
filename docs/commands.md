@@ -41,7 +41,7 @@ ollama pull qwen3:8b    # respostas (OLLAMA_MODEL=qwen3:8b), ou outro modelo de 
 ## 4. API (FastAPI)
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn jira_issue_rag.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m uvicorn ragops.main:app --reload --port 8000
 ```
 
 - Swagger: `http://localhost:8000/docs` · Redoc: `http://localhost:8000/redoc`

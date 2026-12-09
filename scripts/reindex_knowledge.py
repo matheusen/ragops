@@ -21,9 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from jira_issue_rag.core.config import PROJECT_ROOT, get_settings  # noqa: E402
-from jira_issue_rag.knowledge.store import ArticleStore  # noqa: E402
-from jira_issue_rag.infra.embeddings import EmbeddingError  # noqa: E402
+from ragops.core.config import PROJECT_ROOT, get_settings  # noqa: E402
+from ragops.knowledge.store import ArticleStore  # noqa: E402
+from ragops.infra.embeddings import EmbeddingError  # noqa: E402
 
 
 def _resolve(source_path: str) -> Path:
