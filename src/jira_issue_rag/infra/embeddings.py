@@ -195,7 +195,8 @@ class EmbeddingService:
                     json={
                         "model": self.settings.openai_embedding_model,
                         "input": batch,
-                        "dimensions": self.settings.embedding_dimension,
+                        **({"dimensions": self.settings.embedding_dimension}
+                           if self.settings.openai_embedding_model.startswith("text-embedding-3-") else {}),
                     },
                 )
                 data = sorted(response.json().get("data", []), key=lambda item: item.get("index", 0))

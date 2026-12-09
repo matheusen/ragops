@@ -148,9 +148,11 @@ export async function saveProviderConfigAction(
   const model = modelValues[modelValues.length - 1] ?? "";
 
   if (!provider) return { status: "error", message: "Provider is required." };
-  if (!model && provider !== "mock") return { status: "error", message: "Model is required." };
+  if (!model && !["mock", "codex_cli"].includes(provider)) return { status: "error", message: "Model is required." };
 
   const modelKeyMap: Record<string, string> = {
+    codex_cli: "CODEX_CLI_MODEL",
+    claude_code: "CLAUDE_CODE_MODEL",
     openai: "OPENAI_MODEL",
     gemini: "GEMINI_MODEL",
     ollama: "OLLAMA_MODEL",
@@ -160,7 +162,7 @@ export async function saveProviderConfigAction(
   try {
     await saveSetting("DEFAULT_PROVIDER", provider);
     const modelKey = modelKeyMap[provider];
-    if (modelKey && model) await saveSetting(modelKey, model);
+    if (modelKey && (model || provider === "codex_cli")) await saveSetting(modelKey, model);
     revalidatePath("/settings");
     return { status: "success", message: `Provider set to ${provider} / ${model || "(mock)"}` };
   } catch (error) {

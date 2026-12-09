@@ -22,12 +22,15 @@ import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
 from jira_issue_rag.core.config import Settings
 from jira_issue_rag.providers.mock_provider import MockProvider
 from jira_issue_rag.infra.audit import AuditStore
+from jira_issue_rag.infra.embeddings import EmbeddingError, EmbeddingService
+from jira_issue_rag.infra.rerank import reranker_status
 from jira_issue_rag.knowledge.store import ArticleStore
 from jira_issue_rag.validation.decision import ProviderRouter
 from jira_issue_rag.validation.neo4j_store import Neo4jGraphStore
@@ -53,6 +56,10 @@ _ARTICLE_PROMPT_MAX_RETRIEVED = 8
 # ---------------------------------------------------------------------------
 
 _PROVIDER_VARIANTS: dict[str, dict[str, Any]] = {
+    "codex_cli": {"default_provider": "codex_cli", "allow_third_party_llm": True},
+    "codex cli": {"default_provider": "codex_cli", "allow_third_party_llm": True},
+    "claude_code": {"default_provider": "claude_code", "allow_third_party_llm": True},
+    "claude code cli": {"default_provider": "claude_code", "allow_third_party_llm": True},
     "gpt4o": {
         "default_provider": "openai",
         "openai_model": "gpt-4o",
@@ -135,38 +142,42 @@ _PROVIDER_VARIANTS: dict[str, dict[str, Any]] = {
 
 _EMBEDDING_VARIANTS: dict[str, dict[str, Any]] = {
     "openai-ada": {
+        "embedding_provider": "openai",
         "openai_embedding_model": "text-embedding-ada-002",
         "embedding_dimension": 1536,
         "allow_third_party_embeddings": True,
     },
     "openai ada-002": {
+        "embedding_provider": "openai",
         "openai_embedding_model": "text-embedding-ada-002",
         "embedding_dimension": 1536,
         "allow_third_party_embeddings": True,
     },
     "openai-3s": {
+        "embedding_provider": "openai",
         "openai_embedding_model": "text-embedding-3-small",
         "embedding_dimension": 1536,
         "allow_third_party_embeddings": True,
     },
     "openai 3-small": {
+        "embedding_provider": "openai",
         "openai_embedding_model": "text-embedding-3-small",
         "embedding_dimension": 1536,
         "allow_third_party_embeddings": True,
     },
     "gemini embedding": {
+        "embedding_provider": "gemini",
         "gemini_embedding_model": "gemini-embedding-001",
         "embedding_dimension": 3072,
         "allow_third_party_embeddings": True,
     },
     "ollama": {
-        # local model — no external calls
+        "embedding_provider": "ollama",
         "allow_third_party_embeddings": False,
-        "enable_external_retrieval": False,
     },
     "ollama local": {
+        "embedding_provider": "ollama",
         "allow_third_party_embeddings": False,
-        "enable_external_retrieval": False,
     },
 }
 
@@ -187,11 +198,19 @@ _RETRIEVER_VARIANTS: dict[str, dict[str, Any]] = {
         "enable_graphrag": False,
     },
     "qdrant": {
+        "issue_dense_only": True,
         "enable_external_retrieval": True,
         "enable_cascade_retrieval": False,
         "enable_graphrag": False,
     },
     "qdrant only": {
+        "issue_dense_only": True,
+        "enable_external_retrieval": True,
+        "enable_cascade_retrieval": False,
+        "enable_graphrag": False,
+    },
+    "qdrant denso": {
+        "issue_dense_only": True,
         "enable_external_retrieval": True,
         "enable_cascade_retrieval": False,
         "enable_graphrag": False,
@@ -223,10 +242,9 @@ _DISTILLER_VARIANTS: dict[str, dict[str, Any]] = {
         "distiller_mode": "simple",
     },
     "refrag": {
-        # REFRAG-style LLM compression (Meta 2025) — uses the distiller_provider
-        # (defaults to primary provider) to compress evidence before judging.
         "distiller_mode": "refrag",
     },
+    "compressão com llm": {"distiller_mode": "refrag"},
 }
 
 _PLANNER_VARIANTS: dict[str, dict[str, Any]] = {
@@ -248,6 +266,7 @@ _QUERY_REWRITER_VARIANTS: dict[str, dict[str, Any]] = {
     "hyde": {
         "query_rewriter_mode": "hyde",
     },
+    "hipótese por template": {"query_rewriter_mode": "hyde"},
 }
 
 _REFLECTION_VARIANTS: dict[str, dict[str, Any]] = {
@@ -275,6 +294,7 @@ _POLICY_VARIANTS: dict[str, dict[str, Any]] = {
     "policy agent": {
         "policy_mode": "policy-agent",
     },
+    "regra com reflexão": {"policy_mode": "policy-agent"},
 }
 
 _TEMPORAL_GRAPH_VARIANTS: dict[str, dict[str, Any]] = {
@@ -314,7 +334,6 @@ _SCENARIO_IGNORED_NODES: dict[str, set[str]] = {
         "planner",
         "query-rewriter",
         "temporal-graphrag",
-        "reranker",
         "distiller",
         "reflection-memory",
         "policy-loop",
@@ -322,6 +341,10 @@ _SCENARIO_IGNORED_NODES: dict[str, set[str]] = {
         "audit",
     },
 }
+
+
+class FlowConfigurationError(ValueError):
+    pass
 
 
 def _normalise(label: str | None) -> str:
@@ -529,9 +552,12 @@ def settings_from_flow(nodes: list[FlowNodeState], base: Settings | None = None)
 
     # ── retriever ─────────────────────────────────────────────────────────
     if ret_node := by_id.get("retriever"):
-        variant_key = _normalise(ret_node.selected_variant)
-        if patches := _RETRIEVER_VARIANTS.get(variant_key):
+        overrides["issue_dense_only"] = False
+        retriever_variant = _normalise(ret_node.selected_variant)
+        if patches := _RETRIEVER_VARIANTS.get(retriever_variant):
             overrides.update(patches)
+    else:
+        retriever_variant = ""
 
     # ── agentic planner / rewriter / reflection / policy ────────────────
     if planner_node := by_id.get("planner"):
@@ -562,7 +588,22 @@ def settings_from_flow(nodes: list[FlowNodeState], base: Settings | None = None)
     # ── optional modules — active flag drives the boolean toggle ──────────
     _toggle(overrides, by_id, node_id="monkeyocr", flag="enable_monkeyocr_pdf_parser")
     _toggle(overrides, by_id, node_id="reranker", flag="enable_reranker")
-    _toggle(overrides, by_id, node_id="neo4j", flag="enable_graphrag")
+    if reranker := by_id.get("reranker"):
+        variant = _normalise(reranker.selected_variant)
+        if not reranker.active:
+            mode = "off"
+        elif variant in {"multilingual", "cross-encoder multilíngue"}:
+            mode = "multilingual"
+        elif variant in {"heuristic", "heurístico", "cohere", "cohere rerank"}:
+            mode = "heuristic"
+        else:
+            mode = "cross-encoder"
+        overrides.update(issue_reranker=mode, knowledge_reranker=mode)
+    if neo4j := by_id.get("neo4j"):
+        if neo4j.active and retriever_variant not in {"memory", "in-memory"}:
+            overrides["enable_graphrag"] = True
+        elif not retriever_variant:
+            overrides["enable_graphrag"] = False
 
     # ── distiller variant ─────────────────────────────────────────────────
     if dist_node := by_id.get("distiller"):
@@ -599,7 +640,15 @@ def run_flow(
     """Build a runtime from the canvas *nodes* config and dispatch the selected flow mode."""
     settings = _runtime_settings_from_flow(nodes, base=base_settings)
     flow_mode = resolve_flow_mode(nodes)
-    runtime_summary = describe_flow(nodes, base_settings=base_settings)
+    runtime_summary = describe_flow(
+        nodes, base_settings=base_settings,
+        article_collection=request.article.collection if request.article else None,
+        article_retrieval_policy=request.article.retrieval_policy if request.article else None,
+    )
+    if runtime_summary["blockers"]:
+        raise FlowConfigurationError(" ".join(runtime_summary["blockers"]))
+    if runtime_summary["retrieval_index_status"] in {"missing", "empty", "unavailable"}:
+        settings.enable_external_retrieval = False
     dspy_result = _run_dspy_optimization(
         nodes=nodes,
         settings=settings,
@@ -616,6 +665,10 @@ def run_flow(
             raise ValueError("Flow mode 'article-analysis' requires the 'article' payload.")
         article_store = ArticleStore(settings=settings)
         article_request = request.article
+        article_policy = runtime_summary["retrieval_strategy"]
+        if article_request.exact_match_required and article_policy != "in-memory":
+            article_policy = "exact-page"
+        article_request = article_request.model_copy(update={"retrieval_policy": article_policy})
         flow_started = time.perf_counter()
         source_documents = article_request.metadata.get("source_documents") if isinstance(article_request.metadata, dict) else None
         source_names = [
@@ -640,7 +693,10 @@ def run_flow(
             source_contains=article_request.source_contains,
             exact_match_required=article_request.exact_match_required,
             enable_corrective_rag=article_request.enable_corrective_rag,
-        ) if query_text else []
+        ) if query_text and article_request.retrieval_policy != "in-memory" else []
+        reranker_used = article_store.reranker_used
+        if article_store.reranker_fallback:
+            warnings.append(article_store.reranker_fallback)
         timings_ms["search"] = round((time.perf_counter() - search_started) * 1000, 2)
         if any(item.retrieval_mode == "corrective" for item in article_search):
             warnings.append("Corrective retrieval was triggered for this article query.")
@@ -666,7 +722,7 @@ def run_flow(
             source_contains=article_request.source_contains,
             exact_match_required=article_request.exact_match_required,
             enable_corrective_rag=article_request.enable_corrective_rag,
-        ) if query_text else None
+        ) if query_text and settings.external_vector_store_enabled() else None
         timings_ms["benchmark"] = round((time.perf_counter() - benchmark_started) * 1000, 2)
         distill_started = time.perf_counter()
         article_distillation = (
@@ -734,16 +790,27 @@ def run_flow(
             article_graph_assessment=graph_assessment,
             article_distillation=article_distillation,
             article_benchmark=article_benchmark,
-            runtime=article_runtime,
+            runtime={**runtime_summary, **article_runtime, "reranker_used": reranker_used},
             dspy_optimization=dspy_result,
             warnings=_dedupe_warnings(warnings),
         )
 
     if request.validation is None:
         raise ValueError("Flow mode 'issue-validation' requires the 'validation' payload.")
+    decision = workflow.validate_issue(request.validation)
+    reranker = workflow.retriever.reranker
+    if reranker and reranker.fallback:
+        warnings.append(reranker.fallback)
+    if workflow.distiller.fallback:
+        warnings.append(workflow.distiller.fallback)
     return FlowRunResponse(
         flow_mode=flow_mode,
-        decision=workflow.validate_issue(request.validation),
+        decision=decision,
+        runtime={
+            **runtime_summary,
+            "reranker_used": reranker.used_model if reranker else None,
+            "distiller_used": workflow.distiller.used_mode,
+        },
         dspy_optimization=dspy_result,
         warnings=_dedupe_warnings(warnings),
     )
@@ -1299,6 +1366,8 @@ def write_article_analysis_audit(
 def describe_flow(
     nodes: list[FlowNodeState],
     base_settings: Settings | None = None,
+    article_collection: str | None = None,
+    article_retrieval_policy: str | None = None,
 ) -> dict[str, Any]:
     """Return a human-readable summary of what the canvas config will do.
     Useful for the dashboard "explain this flow" feature.
@@ -1311,15 +1380,50 @@ def describe_flow(
     flow_mode = resolve_flow_mode(nodes)
     by_id = {n.id: n for n in nodes}
     provider_info = _resolve_effective_provider(settings=settings)
-    qdrant_available = QdrantStore(settings).is_available()
-    neo4j_available = Neo4jGraphStore(settings).is_available()
-    embedding_label = by_id.get("embeddings").selected_variant if by_id.get("embeddings") else None
-    if embedding_label:
-        embedding_model = embedding_label
-    elif settings.default_provider == "gemini":
-        embedding_model = settings.gemini_embedding_model
-    else:
-        embedding_model = settings.openai_embedding_model
+    qdrant = QdrantStore(settings)
+    qdrant_available = qdrant.is_available()
+    neo4j_available = Neo4jGraphStore(settings).is_available() and find_spec("neo4j") is not None
+    is_article = flow_mode == "article-analysis"
+    collection = (article_collection or "articles") if is_article else settings.qdrant_collection
+    strategy = "auto" if is_article and "retriever" not in by_id else "vector-global" if is_article else "hybrid"
+    if not settings.enable_external_retrieval:
+        strategy = "in-memory"
+    if settings.enable_graphrag:
+        strategy = "graph-local" if is_article else "hybrid+graph"
+    elif settings.issue_dense_only:
+        strategy = "dense"
+    elif settings.enable_cascade_retrieval and settings.qdrant_quantization_type != "none" and not is_article:
+        strategy = "cascade"
+    if is_article and strategy != "in-memory" and article_retrieval_policy not in {None, "", "auto"}:
+        strategy = article_retrieval_policy
+
+    blockers: list[str] = []
+    embedding_model = "off"
+    index: dict[str, Any] = {"status": "disabled"}
+    if qdrant_available:
+        if strategy != "sparse":
+            try:
+                embedding_model = EmbeddingService(settings).model_id()
+            except EmbeddingError as exc:
+                embedding_model = "unavailable"
+                blockers.append(str(exc))
+        index = qdrant.inspect_collection(
+            collection, embedding_model if embedding_model not in {"off", "unavailable"} else None,
+            "embedding_model" if is_article else "embedding_backend",
+        )
+        size = index.get("dimension")
+        if strategy != "sparse" and size is not None and size != settings.embedding_dimension:
+            blockers.append(
+                f"A coleção '{collection}' usa {size} dimensões e o flow solicita "
+                f"{settings.embedding_dimension}. Selecione um modelo compatível ou use outra coleção indexada."
+            )
+        elif index.get("compatible_model") is False:
+            blockers.append(
+                f"A coleção '{collection}' não contém vetores de '{embedding_model}'. "
+                "Selecione o modelo do índice ou indexe em uma coleção separada."
+            )
+    mode = settings.knowledge_reranker if is_article else settings.issue_reranker if settings.enable_reranker else "off"
+    reranker_model, reranker_warning = reranker_status(mode, settings.multilingual_reranker_model)
     ignored_nodes = [
         node.id
         for node in nodes
@@ -1341,6 +1445,13 @@ def describe_flow(
         qdrant_available=qdrant_available,
         neo4j_available=neo4j_available,
     )
+    if index["status"] in {"missing", "empty", "unavailable"}:
+        warnings.append(f"Coleção Qdrant '{collection}': {index['status']}. Sem recuperação de documentos nesse índice.")
+    if reranker_warning:
+        warnings.append(reranker_warning)
+    reranker_node = by_id.get("reranker")
+    if reranker_node and reranker_node.active and _normalise(reranker_node.selected_variant) in {"cohere", "cohere rerank"}:
+        warnings.append("A configuração salva Cohere Rerank foi substituída pelo reranker heurístico.")
     return {
         "flow_mode": flow_mode,
         "provider": provider_info["provider"],
@@ -1351,30 +1462,43 @@ def describe_flow(
             configured_settings.default_provider,
         ),
         "embedding_model": embedding_model,
+        "embedding_dimension": settings.embedding_dimension,
+        "retrieval_strategy": strategy,
+        "retrieval_collection": collection,
+        "retrieval_index_status": index["status"],
+        "retrieval_index_dimension": index.get("dimension"),
+        "retrieval_index_points": index.get("points"),
+        "reranker_model": reranker_model,
+        "blockers": blockers,
         "retrieval": {
-            "external": qdrant_available,
+            "external": index["status"] == "ready" and not blockers,
             "graphrag": neo4j_available,
-            "cascade": qdrant_available and settings.enable_cascade_retrieval,
+            "cascade": index["status"] == "ready" and not blockers and strategy == "cascade",
         },
         "agentic": {
-            "planner": settings.enable_planner,
-            "query_rewriter": settings.enable_query_rewriter,
-            "reflection_memory": settings.enable_reflection_memory,
-            "policy_loop": settings.enable_policy_loop,
-            "temporal_graphrag": settings.enable_temporal_graphrag,
+            "planner": not is_article and settings.enable_langgraph and settings.enable_planner,
+            "query_rewriter": not is_article and settings.enable_langgraph and settings.enable_query_rewriter,
+            "reflection_memory": not is_article and settings.enable_langgraph and settings.enable_reflection_memory,
+            "policy_loop": not is_article and settings.enable_langgraph and settings.enable_policy_loop,
+            "temporal_graphrag": not is_article and settings.enable_temporal_graphrag,
         },
-        "reranker": settings.enable_reranker,
-        "distiller": settings.distiller_mode,
+        "reranker": reranker_model != "off",
+        "distiller": "off" if is_article else settings.distiller_mode,
         "planner_mode": settings.planner_mode,
         "query_rewriter_mode": settings.query_rewriter_mode,
-        "reflection_mode": settings.reflection_mode,
+        "reflection_mode": "query-notes",
         "policy_mode": settings.policy_mode,
-        "temporal_graphrag_mode": settings.temporal_graphrag_mode,
+        "temporal_graphrag_mode": "changelog",
         "confidentiality": settings.confidentiality_mode,
         "langgraph": settings.enable_langgraph,
         "monkeyocr": settings.enable_monkeyocr_pdf_parser,
-        "dspy_active": (by_id["dspy"].active if "dspy" in by_id else False),
-        "ragas_active": (by_id["ragas"].active if "ragas" in by_id else False),
+        "dspy_active": (
+            not is_article and "dspy" in by_id and by_id["dspy"].active
+            and find_spec("dspy") is not None
+            and provider_info["provider"] in {"openai", "gemini", "ollama"}
+            and settings.golden_dataset_path.exists()
+        ),
+        "ragas_active": False,
         "supported_runtime_nodes": supported_runtime_nodes,
         "ignored_nodes": ignored_nodes,
         "warnings": warnings,
@@ -1383,6 +1507,10 @@ def describe_flow(
 
 def _llm_model_for_provider(settings: Settings, provider_name: str) -> str:
     lowered = (provider_name or "mock").lower()
+    if lowered == "codex_cli":
+        return settings.codex_cli_model or "CLI default"
+    if lowered == "claude_code":
+        return settings.claude_code_model or "CLI default"
     if lowered == "openai":
         return settings.openai_model
     if lowered == "gemini":
@@ -1458,13 +1586,6 @@ def _build_describe_warnings(
             + "."
         )
 
-    retriever_label = _normalise(by_id.get("retriever").selected_variant if by_id.get("retriever") else None)
-    if retriever_label == "neo4j graphrag" and not by_id.get("neo4j", FlowNodeState(id="neo4j")).active:
-        warnings.append(
-            "Retriever variant 'Neo4j GraphRAG' overlaps with the separate Neo4j node. "
-            "Keep the Neo4j node active if you expect graph retrieval."
-        )
-
     if not settings.enable_langgraph and any(
         settings_flag
         for settings_flag in (
@@ -1499,6 +1620,8 @@ def _build_describe_warnings(
                 "DSPy + GEPA requires an OpenAI, Gemini or Ollama runtime provider. "
                 f"Current effective provider: {effective_provider}."
             )
+        elif find_spec("dspy") is None:
+            warnings.append("DSPy não instalado. Instale o extra [optimization] para usar GEPA.")
 
     try:
         prompt_catalog = PromptCatalog(settings.prompts_dir)

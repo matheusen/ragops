@@ -4,6 +4,7 @@ import hashlib
 import logging
 import uuid
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -21,6 +22,29 @@ class QdrantStore:
 
     def is_available(self) -> bool:
         return bool(self.settings.qdrant_url and self.settings.external_vector_store_enabled())
+
+    def inspect_collection(self, collection: str, model: str | None, model_field: str) -> dict[str, Any]:
+        """Inspect the selected index without creating it or generating an embedding."""
+        path = f"/collections/{quote(collection, safe='')}"
+        try:
+            info = self._request("GET", path, timeout=3.0).get("result", {})
+            size = info.get("config", {}).get("params", {}).get("vectors", {}).get("dense", {}).get("size")
+            points = info.get("points_count")
+            compatible_model = None
+            if model and points and size == self.settings.embedding_dimension:
+                response = self._request("POST", f"{path}/points/scroll", {
+                    "limit": 1,
+                    "with_payload": False,
+                    "with_vector": False,
+                    "filter": {"must": [{"key": model_field, "match": {"value": model}}]},
+                }, timeout=3.0)
+                compatible_model = bool(self._extract_points(response))
+            return {"status": "empty" if points == 0 else "ready", "dimension": size, "points": points,
+                    "compatible_model": compatible_model}
+        except httpx.HTTPStatusError as exc:
+            return {"status": "missing" if exc.response.status_code == 404 else "unavailable"}
+        except httpx.HTTPError:
+            return {"status": "unavailable"}
 
     def ensure_collection(self) -> None:
         if not self.is_available():
@@ -90,7 +114,6 @@ class QdrantStore:
         if not self.is_available() or not query_text.strip():
             return []
 
-        self.ensure_collection()
         try:
             dense_vector, embedding_backend = self.embeddings.embed_text(query_text)
         except EmbeddingError as exc:
@@ -106,7 +129,7 @@ class QdrantStore:
         if filters:
             sparse_payload["filter"] = filters
 
-        sparse_response = self._request(
+        sparse_response = {} if self.settings.issue_dense_only else self._search_request(
             "POST",
             f"/collections/{self.settings.qdrant_collection}/points/query",
             json_body=sparse_payload,
@@ -119,7 +142,7 @@ class QdrantStore:
                 *dense_filter.get("must", []),
                 {"key": "embedding_backend", "match": {"value": embedding_backend}},
             ]
-            dense_response = self._request(
+            dense_response = self._search_request(
                 "POST",
                 f"/collections/{self.settings.qdrant_collection}/points/query",
                 json_body={
@@ -187,13 +210,16 @@ class QdrantStore:
         if q_type == "none":
             return self.search(query_text, issue, limit=limit)
 
-        self.ensure_collection()
         try:
-            dense_vector, _ = self.embeddings.embed_text(query_text)
+            dense_vector, embedding_backend = self.embeddings.embed_text(query_text)
         except EmbeddingError as exc:
             logger.warning("Embedding da query indisponível; cascade cai para a busca esparsa: %s", exc)
             return self.search(query_text, issue, limit=limit)
-        filters = self._build_filter(issue)
+        filters = self._build_filter(issue) or {}
+        filters["must"] = [
+            *filters.get("must", []),
+            {"key": "embedding_backend", "match": {"value": embedding_backend}},
+        ]
         overretrieve = max(1, limit * self.settings.qdrant_cascade_overretrieve_factor)
 
         # ── Pass 1: quantized approximate retrieval ──────────────────────────
@@ -206,7 +232,7 @@ class QdrantStore:
         }
         if filters:
             p1_payload["filter"] = filters
-        p1_response = self._request(
+        p1_response = self._search_request(
             "POST",
             f"/collections/{self.settings.qdrant_collection}/points/query",
             json_body=p1_payload,
@@ -225,7 +251,7 @@ class QdrantStore:
             "filter": {"must": [{"has_id": candidate_ids}]},
             "params": {"quantization": {"rescore": self.settings.qdrant_quantization_rescore}},
         }
-        p2_response = self._request(
+        p2_response = self._search_request(
             "POST",
             f"/collections/{self.settings.qdrant_collection}/points/query",
             json_body=p2_payload,
@@ -351,12 +377,22 @@ class QdrantStore:
         digest = hashlib.sha1(token.encode("utf-8")).hexdigest()
         return int(digest[:8], 16)
 
-    def _request(self, method: str, path: str, json_body: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _search_request(self, method: str, path: str, json_body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self._request(method, path, json_body)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 404:
+                logger.warning("Qdrant issue search failed: %s", exc)
+        except httpx.HTTPError as exc:
+            logger.warning("Qdrant issue search unavailable: %s", exc)
+        return {}
+
+    def _request(self, method: str, path: str, json_body: dict[str, Any] | None = None, *, timeout: float = 30.0) -> dict[str, Any]:
         base_url = (self.settings.qdrant_url or "").rstrip("/")
         headers = {"Content-Type": "application/json"}
         if self.settings.qdrant_api_key:
             headers["api-key"] = self.settings.qdrant_api_key
-        with httpx.Client(timeout=30.0) as client:
+        with httpx.Client(timeout=timeout) as client:
             response = client.request(method, f"{base_url}{path}", headers=headers, json=json_body)
             response.raise_for_status()
             return response.json() if response.content else {}

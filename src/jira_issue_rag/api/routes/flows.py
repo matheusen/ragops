@@ -1,10 +1,11 @@
 """Execução de flows configurados no dashboard."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from jira_issue_rag.core.config import Settings, get_settings
 from jira_issue_rag.flows.runner import (
+    FlowConfigurationError,
     describe_flow,
     run_flow,
 )
@@ -39,11 +40,10 @@ def run_flow_endpoint(
     request: FlowRunRequest,
     settings: Settings = Depends(get_settings),
 ) -> FlowRunResponse:
-    return run_flow(
-        nodes=request.nodes,
-        request=request,
-        base_settings=settings,
-    )
+    try:
+        return run_flow(nodes=request.nodes, request=request, base_settings=settings)
+    except FlowConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(
@@ -61,4 +61,7 @@ def describe_flow_endpoint(
     request: FlowDescribeRequest,
     settings: Settings = Depends(get_settings),
 ) -> FlowDescribeResponse:
-    return FlowDescribeResponse(**describe_flow(request.nodes, base_settings=settings))
+    return FlowDescribeResponse(**describe_flow(
+        request.nodes, base_settings=settings, article_collection=request.article_collection,
+        article_retrieval_policy=request.article_retrieval_policy,
+    ))

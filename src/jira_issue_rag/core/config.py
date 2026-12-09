@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     enable_second_opinion: bool = Field(default=True, alias="ENABLE_SECOND_OPINION")
     enable_langgraph: bool = Field(default=True, alias="ENABLE_LANGGRAPH")
     enable_reranker: bool = Field(default=True, alias="ENABLE_RERANKER")
+    issue_reranker: str = Field(default="cross-encoder", alias="ISSUE_RERANKER")
+    multilingual_reranker_model: str = Field(default="BAAI/bge-reranker-v2-m3", alias="MULTILINGUAL_RERANKER_MODEL")
+    issue_dense_only: bool = Field(default=False, alias="ISSUE_DENSE_ONLY")
     enable_external_retrieval: bool = Field(default=True, alias="ENABLE_EXTERNAL_RETRIEVAL")
     enable_modular_judge: bool = Field(default=False, alias="ENABLE_MODULAR_JUDGE")
     enable_planner: bool = Field(default=False, alias="ENABLE_PLANNER")
@@ -61,6 +64,11 @@ class Settings(BaseSettings):
     openai_model: str = Field(default="gpt-5-mini", alias="OPENAI_MODEL")
     gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
     gemini_timeout_seconds: int = Field(default=900, alias="GEMINI_TIMEOUT_SECONDS")
+    claude_code_command: str = Field(default="claude", alias="CLAUDE_CODE_COMMAND")
+    claude_code_model: str = Field(default="sonnet", alias="CLAUDE_CODE_MODEL")
+    codex_cli_command: str = Field(default="codex", alias="CODEX_CLI_COMMAND")
+    codex_cli_model: str = Field(default="", alias="CODEX_CLI_MODEL")
+    cli_timeout_seconds: int = Field(default=300, ge=1, alias="CLI_TIMEOUT_SECONDS")
     openai_embedding_model: str = Field(default="text-embedding-3-large", alias="OPENAI_EMBEDDING_MODEL")
     gemini_embedding_model: str = Field(default="gemini-embedding-001", alias="GEMINI_EMBEDDING_MODEL")
     embedding_dimension: int = Field(default=1536, alias="EMBEDDING_DIMENSION")
@@ -127,7 +135,7 @@ class Settings(BaseSettings):
     # Auto-improvement threshold (from article: Criando arquitetura de treinamento)
     auto_improvement_threshold: float = Field(default=0.75, alias="AUTO_IMPROVEMENT_THRESHOLD")
 
-    # Distiller mode: "simple" (rule-based, zero cost) or "refrag" (LLM-based REFRAG compression)
+    # "refrag" is the legacy setting name for text compression with an LLM.
     distiller_mode: str = Field(default="simple", alias="DISTILLER_MODE")
     # Provider used for the compression LLM in refrag mode — defaults to the primary provider.
     # Set to a cheaper/faster model (e.g. "openai" with gpt-5-mini) to keep latency low.

@@ -8,12 +8,12 @@ from typing import Any
 import httpx
 
 from jira_issue_rag.infra.embeddings import EmbeddingError
+from jira_issue_rag.infra.rerank import load_cross_encoder, reranker_status
 from jira_issue_rag.knowledge import text_processing as tp
 from jira_issue_rag.knowledge._common import (
     _GRAPH_CONNECTORS,
     _RRF_K,
     ARTICLE_COLLECTION,
-    _load_cross_encoder,
     _SearchFilters,
     logger,
 )
@@ -73,6 +73,8 @@ class RetrievalMixin:
         """Busca adaptativa: híbrida (RRF) por padrão, grafo quando a query pede, exata quando há aspas.
 
         `doc_ids` restringe a busca a documentos específicos (filtro aplicado no Qdrant)."""
+        self.reranker_used = None
+        self.reranker_fallback = None
         self._ensure_article_tenant_scope(collection=collection, tenant_id=tenant_id, operation="search")
         if self._qdrant_available() and not self._collection_points_count(collection):
             # Coleção inexistente ou vazia: nada a buscar, e não vale rodar o corrective RAG.
@@ -92,14 +94,18 @@ class RetrievalMixin:
             assessment=assessment,
             exact_match_required=exact_match_required,
         )
+        rerank_mode = self.settings.knowledge_reranker.strip().lower()
+        candidate_limit = top_k if rerank_mode == "off" else min(50, top_k * 3)
         results = self._run_search_policy(
             query=query,
-            top_k=top_k,
+            top_k=candidate_limit,
             filters=filters,
             assessment=assessment,
             policy=resolved_policy,
         )
-        if enable_corrective_rag and self._needs_corrective_pass(query, results, exact_match_required=exact_match_required):
+        if resolved_policy not in {"dense", "sparse"} and enable_corrective_rag and self._needs_corrective_pass(
+            query, results[:top_k], exact_match_required=exact_match_required,
+        ):
             corrected = self._run_corrective_search(
                 query=query,
                 top_k=top_k,
@@ -186,6 +192,10 @@ class RetrievalMixin:
             return assessment.mode
         if policy in {"vector", "vector-global", "hybrid"}:
             return "vector-global"
+        if policy in {"dense", "dense-only"}:
+            return "dense"
+        if policy == "sparse":
+            return "sparse"
         if policy in {"graph", "graph-local", "graph-bridge", "graph-multi-hop"}:
             return policy
         if policy in {"exact", "exact-page", "page-level"}:
@@ -270,6 +280,10 @@ class RetrievalMixin:
         assessment: GraphUsefulnessAssessment,
         policy: str,
     ) -> list[ArticleSearchResult]:
+        if policy == "dense":
+            return self._search_dense_only(query, top_k=top_k, filters=filters, assessment=assessment)
+        if policy == "sparse":
+            return self._search_qdrant(query, top_k=top_k, filters=filters, assessment=assessment, sparse_only=True)
         if policy == "exact-page":
             exact = self._search_exact_page(query, top_k=top_k, filters=filters, assessment=assessment)
             if exact:
@@ -382,25 +396,30 @@ class RetrievalMixin:
         absoluta (cobertura dos termos ou similaridade semântica, o que for maior):
 
         heuristic     : fusão * (0.35 + 0.65 * max(cobertura, semântica))
-        cross-encoder : 0.7 * sigmoid(cross-encoder) + 0.3 * fusão (modelo em inglês)
+        cross-encoder : 0.7 * relevância neural + 0.3 * fusão
         off           : mantém a ordem da fusão
         """
-        mode = (self.settings.knowledge_reranker or "heuristic").strip().lower()
-        if mode == "off" or not results:
+        model, fallback = reranker_status(
+            self.settings.knowledge_reranker.strip().lower(), self.settings.multilingual_reranker_model,
+        )
+        self.reranker_used = None
+        self.reranker_fallback = fallback
+        if model == "off" or not results:
             return results
-        if mode == "cross-encoder":
-            encoder = _load_cross_encoder()
-            if encoder is not None:
-                try:
-                    logits = encoder.predict([[query, item.content[:2000]] for item in results])
-                    reranked = [
-                        item.model_copy(update={"score": round(0.7 / (1.0 + math.exp(-float(logit))) + 0.3 * item.score, 4)})
-                        for item, logit in zip(results, logits, strict=False)
-                    ]
-                    reranked.sort(key=lambda item: item.score, reverse=True)
-                    return reranked
-                except Exception as exc:
-                    logger.warning("Cross-encoder falhou, usando reranking heurístico: %s", exc)
+        if model != "heuristic":
+            try:
+                scores = load_cross_encoder(model).predict([[query, item.content[:2000]] for item in results])
+                reranked = [
+                    item.model_copy(update={"score": round(0.7 * float(score) + 0.3 * item.score, 4)})
+                    for item, score in zip(results, scores, strict=True)
+                ]
+                reranked.sort(key=lambda item: item.score, reverse=True)
+                self.reranker_used = model
+                return reranked
+            except Exception as exc:
+                self.reranker_fallback = f"Falha no reranker {model}. Foi usada a heurística."
+                logger.warning("%s %s", self.reranker_fallback, exc)
+        self.reranker_used = "heuristic"
         terms = self._query_terms(query)
         wants_references = bool(_REFERENCE_QUERY.search(query))
         reranked = []
@@ -507,6 +526,7 @@ class RetrievalMixin:
         top_k: int,
         filters: _SearchFilters,
         assessment: GraphUsefulnessAssessment,
+        sparse_only: bool = False,
     ) -> list[ArticleSearchResult]:
         """Híbrida: esparso (IDF) + denso (só pontos do mesmo modelo de embedding), fundidos por RRF."""
         if not self._qdrant_available():
@@ -515,6 +535,7 @@ class RetrievalMixin:
         base_filter = self._qdrant_filter(filters)
         ranked_lists: list[list[ArticleSearchResult]] = []
         attempted = 0
+        mode = "sparse" if sparse_only else "vector-global"
         try:
             sparse = self._build_sparse_vector(query, query_mode=True)
             if sparse["indices"]:
@@ -524,9 +545,9 @@ class RetrievalMixin:
                     body["filter"] = base_filter
                 ranked_lists.append(self._points_to_results(
                     self._query_points(filters.collection, body),
-                    filters=filters, retrieval_mode="vector-global", assessment=assessment,
+                    filters=filters, retrieval_mode=mode, assessment=assessment,
                 ))
-            dense_vector, model_id = self._embed_query(query)
+            dense_vector, model_id = (None, None) if sparse_only else self._embed_query(query)
             if dense_vector is not None:
                 attempted += 1
                 dense_filter = self._qdrant_filter(
@@ -545,7 +566,7 @@ class RetrievalMixin:
         return self._rrf_fuse(
             ranked_lists,
             top_k=top_k,
-            retrieval_mode="vector-global",
+            retrieval_mode=mode,
             assessment=assessment,
             attempted=attempted,
         )

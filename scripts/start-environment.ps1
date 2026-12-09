@@ -65,10 +65,14 @@ function Invoke-LoggedCommand {
         return
     }
 
-    & $FilePath @ArgumentList
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Label failed with exit code $LASTEXITCODE."
+    Push-Location -LiteralPath $WorkingDirectory
+    try {
+        & $FilePath @ArgumentList
+        if ($LASTEXITCODE -ne 0) {
+            throw "$Label failed with exit code $LASTEXITCODE."
+        }
     }
+    finally { Pop-Location }
 }
 
 function Start-ManagedProcess {

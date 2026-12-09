@@ -34,20 +34,6 @@ class KnowledgeBackendUnavailable(RuntimeError):
     """Qdrant (ou outro backend obrigatório) indisponível."""
 
 
-_CROSS_ENCODER_STATE: dict[str, Any] = {}
-
-
-def _load_cross_encoder() -> Any | None:
-    """Cross-encoder opcional (sentence-transformers), carregado só se KNOWLEDGE_RERANKER=cross-encoder."""
-    if "model" not in _CROSS_ENCODER_STATE:
-        try:
-            from jira_issue_rag.infra.rerank import _CROSS_ENCODER
-
-            _CROSS_ENCODER_STATE["model"] = _CROSS_ENCODER
-        except Exception:
-            _CROSS_ENCODER_STATE["model"] = None
-    return _CROSS_ENCODER_STATE["model"]
-
 # ── Regex helpers ─────────────────────────────────────────────────────────────
 _SECTION_BREAK = re.compile(r"\n{2,}")          # blank line = paragraph break
 _CAMEL_SPLIT   = re.compile(r"(?<=[a-z])(?=[A-Z])")

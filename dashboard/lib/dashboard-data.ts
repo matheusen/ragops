@@ -183,6 +183,8 @@ async function readActiveConfig(): Promise<ActiveProviderConfig> {
   const provider = (merged["DEFAULT_PROVIDER"] ?? "openai").toLowerCase();
 
   const modelByProvider: Record<string, string> = {
+    codex_cli: merged["CODEX_CLI_MODEL"] || "CLI default",
+    claude_code: merged["CLAUDE_CODE_MODEL"] || "sonnet",
     openai: merged["OPENAI_MODEL"] ?? "gpt-4o",
     gemini: merged["GEMINI_MODEL"] ?? "gemini-2.5-flash",
     ollama: merged["OLLAMA_MODEL"] ?? "llama3",
@@ -457,6 +459,9 @@ async function readSettingsGroups(): Promise<SettingsGroup[]> {
         setting(merged, "GEMINI_API_KEY"),
         setting(merged, "OPENAI_API_KEY"),
         setting(merged, "OPENAI_MODEL"),
+        setting(merged, "CODEX_CLI_MODEL"),
+        setting(merged, "CLAUDE_CODE_MODEL"),
+        setting(merged, "CLI_TIMEOUT_SECONDS"),
         setting(merged, "GEMINI_MODEL"),
         setting(merged, "OPENAI_EMBEDDING_MODEL"),
         setting(merged, "GEMINI_EMBEDDING_MODEL"),
