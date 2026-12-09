@@ -39,7 +39,15 @@ class KnowledgeJobManager:
         self._lock = threading.Lock()
         self._max_jobs = max_jobs
 
-    def submit(self, settings: "Settings", files: list[tuple[Path, str]], collection: str) -> KnowledgeUploadJob:
+    def submit(
+        self,
+        settings: "Settings",
+        files: list[tuple[Path, str]],
+        collection: str,
+        replaces: dict[str, str] | None = None,
+    ) -> KnowledgeUploadJob:
+        """Enfileira a ingestão. `replaces` (nome do arquivo -> doc_id antigo) remove a versão
+        anterior quando a reindexação gera outro doc_id (documentos antigos tinham o hash do caminho)."""
         job = KnowledgeUploadJob(
             job_id=uuid.uuid4().hex[:12],
             status="queued",
@@ -52,7 +60,7 @@ class KnowledgeJobManager:
         with self._lock:
             self._jobs[job.job_id] = job
             self._trim()
-        self._executor.submit(self._run, job.job_id, settings, files, collection)
+        self._executor.submit(self._run, job.job_id, settings, files, collection, replaces or {})
         return job.model_copy(deep=True)
 
     def get(self, job_id: str) -> KnowledgeUploadJob | None:
@@ -83,7 +91,14 @@ class KnowledgeJobManager:
             job.completed += 1
             job.updated_at = _now()
 
-    def _run(self, job_id: str, settings: "Settings", files: list[tuple[Path, str]], collection: str) -> None:
+    def _run(
+        self,
+        job_id: str,
+        settings: "Settings",
+        files: list[tuple[Path, str]],
+        collection: str,
+        replaces: dict[str, str],
+    ) -> None:
         from ragops.knowledge.store import ArticleStore
 
         self._update(job_id, status="running")
@@ -93,6 +108,9 @@ class KnowledgeJobManager:
                 self._update(job_id, current_file=path.name)
                 try:
                     result = store.ingest(paths=[str(path)], titles=[title], collection=collection)[0]
+                    old_doc_id = replaces.get(path.name)
+                    if result.ok and old_doc_id and result.doc_id != old_doc_id:
+                        store.delete_document(old_doc_id, collections=[collection])
                 except Exception as exc:  # um arquivo ruim não derruba os outros
                     logger.exception("Falha ao ingerir %s", path)
                     result = ArticleIngestResponse(

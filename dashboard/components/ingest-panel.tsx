@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { getApiBase } from "@/lib/api-base";
-import { readerHref } from "@/lib/knowledge";
+import { readerHref, reindexDocument } from "@/lib/knowledge";
 import "@/app/knowledge.css";
 
 interface IngestResult {
@@ -148,6 +148,18 @@ export function IngestPanel() {
       }
     }
     await Promise.all(pending);
+  };
+
+  // Reindexa um arquivo já indexado (ex.: depois de ligar a descrição de imagens).
+  const reindexItem = async (item: FileItem) => {
+    if (!item.result?.doc_id) return;
+    updateItem(item.id, { status: "processing", error: undefined });
+    try {
+      const result = await reindexDocument(item.result.doc_id);
+      updateItem(item.id, { status: "done", result: { ...item.result, ...result, topics: result.topics ?? item.result.topics } });
+    } catch (err: unknown) {
+      updateItem(item.id, { status: "error", error: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   const retryFailed = async () => {
@@ -309,6 +321,17 @@ export function IngestPanel() {
                   <Link className="kb-btn kb-btn--ghost kb-btn--sm" href={readerHref(item.result.doc_id)} title="Abrir no leitor, com as conexões com os outros livros">
                     Abrir no leitor
                   </Link>
+                )}
+                {item.status === "done" && item.result?.ok && item.result.doc_id && (
+                  <button
+                    type="button"
+                    className="kb-btn kb-btn--ghost kb-btn--sm"
+                    disabled={uploading}
+                    onClick={() => void reindexItem(item)}
+                    title="Reabre o arquivo e indexa de novo, incluindo as imagens descritas pelo modelo de visão"
+                  >
+                    Reindexar
+                  </button>
                 )}
                 {item.status === "pending" && (
                   <button

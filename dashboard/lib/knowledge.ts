@@ -198,6 +198,44 @@ export async function apiPost<T>(path: string, body: unknown, init?: RequestInit
   return (await response.json()) as T;
 }
 
+export interface ReindexResult {
+  doc_id: string;
+  title: string;
+  ok: boolean;
+  chunks_indexed: number;
+  topics?: string[];
+  warnings?: string[];
+  error?: string | null;
+  path?: string;
+  embedding_model?: string | null;
+}
+
+interface ReindexJob {
+  job_id: string;
+  status: "queued" | "running" | "done" | "error";
+  results: ReindexResult[];
+  error?: string | null;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Reindexa um documento já existente: o backend reabre o arquivo original e ingere de novo
+ * (inclusive as imagens, se a descrição estiver ligada). Roda em segundo plano; aqui só acompanhamos o job.
+ */
+export async function reindexDocument(docId: string): Promise<ReindexResult> {
+  const job = await apiPost<ReindexJob>(`/knowledge/documents/${encodeURIComponent(docId)}/reindex`, {});
+  for (;;) {
+    await sleep(2000);
+    const current = await apiGet<ReindexJob>(`/knowledge/upload-jobs/${job.job_id}`);
+    if (current.status === "queued" || current.status === "running") continue;
+    const result = current.results[0];
+    if (!result) throw new ApiError(current.error || "A reindexação terminou sem resultado.", 500);
+    if (!result.ok) throw new ApiError(result.error || "Falha ao reindexar.", 500);
+    return result;
+  }
+}
+
 export const knowledgeApi = {
   graph: (init?: RequestInit) => apiGet<GraphData>("/knowledge/graph", init),
   documents: (init?: RequestInit) => apiGet<DocNode[]>("/knowledge/documents", init),
