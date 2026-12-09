@@ -70,6 +70,12 @@ export interface ActiveProviderConfig {
   secondOpinionEnabled: boolean;
   /** Whether CONFIDENTIALITY_MODE is "true" */
   confidentialityMode: boolean;
+  /** Models offered for the CLI-backed providers (codex_cli, claude_code) */
+  cliModelPresets: Record<string, string[]>;
+  /** Reasoning effort saved for each CLI provider ("" = CLI default) */
+  cliEfforts: Record<string, string>;
+  /** Effort levels offered for each CLI provider */
+  cliEffortLevels: Record<string, string[]>;
 }
 
 export interface ComparisonReport {
@@ -176,11 +182,45 @@ async function probeMongoStatus(): Promise<MongoStatus> {
   }
 }
 
+const CLAUDE_CODE_MODELS = [
+  "sonnet",
+  "opus",
+  "haiku",
+  "claude-fable-5-2",
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+];
+
+const CLAUDE_CODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const CODEX_EFFORTS_FALLBACK = ["low", "medium", "high", "xhigh"];
+
+/** Codex lists the models (and their reasoning levels) available to the logged-in account in ~/.codex/models_cache.json. */
+async function readCodexCatalog(): Promise<{ models: string[]; efforts: string[] }> {
+  try {
+    const home = process.env.CODEX_HOME || path.join(process.env.USERPROFILE || process.env.HOME || "", ".codex");
+    const raw = JSON.parse(await fs.readFile(path.join(home, "models_cache.json"), "utf-8"));
+    const entries: Array<{ slug?: string; visibility?: string; supported_reasoning_levels?: Array<{ effort?: string }> }> =
+      Array.isArray(raw) ? raw : raw.models ?? [];
+    const listed = entries.filter((m) => m.slug && m.visibility === "list");
+    const efforts: string[] = [];
+    for (const m of listed) {
+      for (const level of m.supported_reasoning_levels ?? []) {
+        if (level.effort && !efforts.includes(level.effort)) efforts.push(level.effort);
+      }
+    }
+    return { models: listed.map((m) => m.slug as string), efforts: efforts.length ? efforts : CODEX_EFFORTS_FALLBACK };
+  } catch {
+    return { models: [], efforts: CODEX_EFFORTS_FALLBACK };
+  }
+}
+
 async function readActiveConfig(): Promise<ActiveProviderConfig> {
   const [env, overrides] = await Promise.all([parseEnvFile(), getSettingsOverrides()]);
   const merged = { ...env, ...overrides };
 
   const provider = (merged["DEFAULT_PROVIDER"] ?? "openai").toLowerCase();
+  const codex = await readCodexCatalog();
 
   const modelByProvider: Record<string, string> = {
     codex_cli: merged["CODEX_CLI_MODEL"] || "CLI default",
@@ -198,6 +238,9 @@ async function readActiveConfig(): Promise<ActiveProviderConfig> {
     secondaryProvider: (merged["SECONDARY_PROVIDER"] ?? "").toLowerCase(),
     secondOpinionEnabled: (merged["ENABLE_SECOND_OPINION"] ?? "false").toLowerCase() === "true",
     confidentialityMode: (merged["CONFIDENTIALITY_MODE"] ?? "false").toLowerCase() === "true",
+    cliModelPresets: { codex_cli: codex.models, claude_code: CLAUDE_CODE_MODELS },
+    cliEfforts: { codex_cli: merged["CODEX_CLI_EFFORT"] ?? "", claude_code: merged["CLAUDE_CODE_EFFORT"] ?? "" },
+    cliEffortLevels: { codex_cli: codex.efforts, claude_code: CLAUDE_CODE_EFFORTS },
   };
 }
 
@@ -461,6 +504,8 @@ async function readSettingsGroups(): Promise<SettingsGroup[]> {
         setting(merged, "OPENAI_MODEL"),
         setting(merged, "CODEX_CLI_MODEL"),
         setting(merged, "CLAUDE_CODE_MODEL"),
+        setting(merged, "CODEX_CLI_EFFORT"),
+        setting(merged, "CLAUDE_CODE_EFFORT"),
         setting(merged, "CLI_TIMEOUT_SECONDS"),
         setting(merged, "GEMINI_MODEL"),
         setting(merged, "OPENAI_EMBEDDING_MODEL"),

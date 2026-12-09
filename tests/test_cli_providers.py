@@ -87,3 +87,19 @@ def test_flow_selects_cli_provider_and_reports_its_model(variant, provider, mode
     assert summary["provider"] == summary["configured_provider"] == provider
     assert summary["llm_model"] == summary["configured_llm_model"] == model
     assert base.default_provider == "mock"
+
+
+def test_effort_is_passed_to_each_cli():
+    with patch("shutil.which", return_value="codex.exe"), patch("subprocess.Popen", side_effect=fake_cli()) as start:
+        CLIProvider("codex_cli", "codex", effort="high").run_prompt("system", "context")
+        args = start.call_args.args[0]
+        assert args[args.index("model_reasoning_effort=\"high\"") - 1] == "-c"
+    with patch("shutil.which", return_value="claude.exe"), patch("subprocess.Popen", side_effect=fake_cli("{}")) as start:
+        CLIProvider("claude_code", "claude", effort="xhigh").run_prompt("system", "context", "json")
+        args = start.call_args.args[0]
+        assert args[args.index("--effort") + 1] == "xhigh"
+    with patch("shutil.which", return_value="claude.exe"), patch("subprocess.Popen", side_effect=fake_cli("{}")) as start:
+        CLIProvider("claude_code", "claude").run_prompt("system", "context", "json")
+        assert "--effort" not in start.call_args.args[0]
+    with pytest.raises(ValueError):
+        CLIProvider("codex_cli", "codex", effort='high"; rm')

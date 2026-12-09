@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     claude_code_model: str = Field(default="sonnet", alias="CLAUDE_CODE_MODEL")
     codex_cli_command: str = Field(default="codex", alias="CODEX_CLI_COMMAND")
     codex_cli_model: str = Field(default="", alias="CODEX_CLI_MODEL")
+    # Esforço de raciocínio dos CLIs; vazio = padrão do CLI (para o Codex, o do modelo escolhido).
+    claude_code_effort: str = Field(default="", alias="CLAUDE_CODE_EFFORT")
+    codex_cli_effort: str = Field(default="", alias="CODEX_CLI_EFFORT")
     cli_timeout_seconds: int = Field(default=300, ge=1, alias="CLI_TIMEOUT_SECONDS")
     openai_embedding_model: str = Field(default="text-embedding-3-large", alias="OPENAI_EMBEDDING_MODEL")
     gemini_embedding_model: str = Field(default="gemini-embedding-001", alias="GEMINI_EMBEDDING_MODEL")

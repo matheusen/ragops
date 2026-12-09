@@ -146,6 +146,8 @@ export async function saveProviderConfigAction(
   // Pick the last non-empty value so the custom input overrides the dropdown.
   const modelValues = formData.getAll("model").map((v) => String(v).trim()).filter(Boolean);
   const model = modelValues[modelValues.length - 1] ?? "";
+  const effort = String(formData.get("effort") ?? "").trim().toLowerCase();
+  if (effort && !/^[a-z]+$/.test(effort)) return { status: "error", message: "Invalid effort level." };
 
   if (!provider) return { status: "error", message: "Provider is required." };
   if (!model && !["mock", "codex_cli"].includes(provider)) return { status: "error", message: "Model is required." };
@@ -163,8 +165,10 @@ export async function saveProviderConfigAction(
     await saveSetting("DEFAULT_PROVIDER", provider);
     const modelKey = modelKeyMap[provider];
     if (modelKey && (model || provider === "codex_cli")) await saveSetting(modelKey, model);
+    const effortKey = { codex_cli: "CODEX_CLI_EFFORT", claude_code: "CLAUDE_CODE_EFFORT" }[provider];
+    if (effortKey) await saveSetting(effortKey, effort);
     revalidatePath("/settings");
-    return { status: "success", message: `Provider set to ${provider} / ${model || "(mock)"}` };
+    return { status: "success", message: `Provider set to ${provider} / ${model || (provider === "mock" ? "(mock)" : "(CLI default)")}${effort ? ` / effort ${effort}` : ""}` };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to save provider config";
     return { status: "error", message };

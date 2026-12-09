@@ -20,6 +20,8 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const PROVIDER_COLOR: Record<string, string> = {
+  codex_cli: "#111827",
+  claude_code: "#d97757",
   openai: "#10a37f",
   gemini: "#4285f4",
   ollama: "#e05d2a",
@@ -30,6 +32,7 @@ const PROVIDER_COLOR: Record<string, string> = {
 const MODEL_PRESETS: Record<string, string[]> = {
   codex_cli: [],
   claude_code: ["sonnet", "opus", "haiku"],
+  // codex_cli / claude_code são sobrescritos por config.cliModelPresets (lido no servidor).
   openai: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o3", "o4-mini"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro"],
   ollama: ["llama3", "llama3.1", "llama3.2", "mistral", "phi3", "gemma3", "qwen2.5"],
@@ -48,7 +51,18 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
   const label = PROVIDER_LABELS[provider] ?? provider;
   const color = PROVIDER_COLOR[provider] ?? "var(--primary)";
   const secondLabel = PROVIDER_LABELS[secondaryProvider] ?? secondaryProvider;
-  const presets = MODEL_PRESETS[selectedProvider] ?? [];
+  const basePresets = config.cliModelPresets?.[selectedProvider]?.length
+    ? config.cliModelPresets[selectedProvider]
+    : MODEL_PRESETS[selectedProvider] ?? [];
+  // Keep a model saved outside the preset list (custom value) selectable.
+  const presets =
+    selectedProvider === provider && model && model !== "CLI default" && !basePresets.includes(model)
+      ? [model, ...basePresets]
+      : basePresets;
+
+  const effortLevels = config.cliEffortLevels?.[selectedProvider] ?? [];
+  const savedEffort = config.cliEfforts?.[selectedProvider] ?? "";
+  const effortOptions = savedEffort && !effortLevels.includes(savedEffort) ? [savedEffort, ...effortLevels] : effortLevels;
 
   // Close form on success
   useEffect(() => {
@@ -61,6 +75,9 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
       <div className="apb__main">
         <div className="apb__pill" style={{ background: color }}>{label}</div>
         <div className="apb__model">{model}</div>
+        {config.cliEfforts?.[provider] && (
+          <div className="apb__badge">effort: {config.cliEfforts[provider]}</div>
+        )}
         {confidentialityMode && (
           <div className="apb__badge apb__badge--conf">Confidentiality mode ON</div>
         )}
@@ -101,6 +118,8 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
               value={selectedProvider}
               onChange={(e) => setSelectedProvider(e.target.value)}
             >
+              <option value="codex_cli">Codex CLI</option>
+              <option value="claude_code">Claude Code CLI</option>
               <option value="openai">OpenAI</option>
               <option value="gemini">Google Gemini</option>
               <option value="ollama">Ollama (local)</option>
@@ -116,20 +135,40 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
                 <select
                   name="model"
                   className="apb__select"
-                  defaultValue={selectedProvider === provider ? model : presets[0] ?? ""}
+                  defaultValue={selectedProvider === "codex_cli" && (selectedProvider !== provider || model === "CLI default") ? "" : selectedProvider === provider && model !== "CLI default" ? model : presets[0] ?? ""}
                   key={selectedProvider}
                 >
+                  {selectedProvider === "codex_cli" && <option value="">CLI default</option>}
                   {presets.map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
-                <span className="apb__hint">or type a custom value below</span>
+                <span className="apb__hint">
+                  {selectedProvider === "codex_cli"
+                    ? "leave blank to use the Codex CLI default model"
+                    : "or type a custom value below"}
+                </span>
                 <input
                   name="model"
                   className="apb__input"
                   placeholder={`Custom model (overrides dropdown)`}
                   defaultValue=""
                 />
+              </div>
+            </div>
+          )}
+
+          {effortOptions.length > 0 && (
+            <div className="apb__form-row">
+              <label className="apb__form-label">Effort</label>
+              <div className="apb__model-combo">
+                <select name="effort" className="apb__select" defaultValue={savedEffort} key={`effort-${selectedProvider}`}>
+                  <option value="">CLI default</option>
+                  {effortOptions.map((level) => (
+                    <option key={level} value={level}>{level}</option>
+                  ))}
+                </select>
+                <span className="apb__hint">reasoning effort sent to the CLI; higher is slower and costs more</span>
               </div>
             </div>
           )}
