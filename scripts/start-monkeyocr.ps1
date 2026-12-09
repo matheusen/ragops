@@ -1,11 +1,20 @@
 [CmdletBinding()]
 param(
-    # Padrão: clone vizinho a este repositório (o mesmo que o docker-compose usa) ou MONKEYOCR_SRC.
-    [string]$RepoPath = $(if ($env:MONKEYOCR_SRC) { $env:MONKEYOCR_SRC } else { Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "MonkeyOCR" }),
+    [string]$RepoPath = "",
     [string]$BindHost = "0.0.0.0",
     [int]$Port = 8001,
     [switch]$Background
 )
+
+# Padrão: clone vizinho a este repositório (o mesmo que o docker-compose usa) ou MONKEYOCR_SRC.
+if ([string]::IsNullOrWhiteSpace($RepoPath)) {
+    if ($env:MONKEYOCR_SRC) {
+        $RepoPath = $env:MONKEYOCR_SRC
+    }
+    else {
+        $RepoPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "MonkeyOCR"
+    }
+}
 
 $pythonExe = Join-Path $RepoPath ".venv\Scripts\python.exe"
 
