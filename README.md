@@ -34,6 +34,10 @@ docker compose up -d qdrant minio minio-init
 
 # 2. Modelo de embeddings multilíngue (PT/EN), local
 ollama pull bge-m3
+# Se der "pull access denied ... ai/bge-m3", o Docker Model Runner está na porta 11434 no lugar do Ollama.
+# Desative-o em Docker Desktop > Settings > AI (ou troque a porta) ou aponte o comando para o Ollama real:
+#   $env:OLLAMA_HOST = "127.0.0.1:11435"; ollama serve   (e, noutro terminal, o mesmo OLLAMA_HOST + ollama pull bge-m3)
+# e defina OLLAMA_BASE_URL=http://localhost:11435 no .env. O iniciar-app.bat já faz isso sozinho.
 
 # 3. API
 python -m venv .venv
