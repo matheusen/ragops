@@ -15,13 +15,16 @@ from ragops.shared.models import DecisionResult, JudgeInput
 
 
 class CLIProvider(LLMProvider):
-    def __init__(self, provider_name: str, command: str, model_name: str = "", timeout_seconds: int = 300) -> None:
+    def __init__(self, provider_name: str, command: str, model_name: str = "", timeout_seconds: int = 300, effort: str = "") -> None:
         if provider_name not in {"claude_code", "codex_cli"}:
             raise ValueError(f"Unknown CLI provider: {provider_name}")
         self.provider_name = provider_name
         self.command = command
         self.model_name = model_name.strip() or "CLI default"
         self.timeout_seconds = max(1, int(timeout_seconds))
+        self.effort = effort.strip().lower()
+        if self.effort and not re.fullmatch(r"[a-z]+", self.effort):
+            raise ValueError(f"Invalid effort level: {effort!r}")
 
     def run_prompt(self, system_prompt: str, user_prompt: str, response_format: str = "text") -> str:
         executable = shutil.which(self.command)
@@ -45,6 +48,11 @@ class CLIProvider(LLMProvider):
                 prompt = user_prompt
             if self.model_name != "CLI default":
                 args.extend(["--model", self.model_name])
+            if self.effort:
+                if self.provider_name == "codex_cli":
+                    args.extend(["-c", f'model_reasoning_effort="{self.effort}"'])
+                else:
+                    args.extend(["--effort", self.effort])
             if self.provider_name == "codex_cli":
                 args.append("-")
             # No shell interpolation; long document context goes over stdin.

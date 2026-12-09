@@ -60,6 +60,10 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
       ? [model, ...basePresets]
       : basePresets;
 
+  const effortLevels = config.cliEffortLevels?.[selectedProvider] ?? [];
+  const savedEffort = config.cliEfforts?.[selectedProvider] ?? "";
+  const effortOptions = savedEffort && !effortLevels.includes(savedEffort) ? [savedEffort, ...effortLevels] : effortLevels;
+
   // Close form on success
   useEffect(() => {
     if (state.status === "success") setChanging(false);
@@ -71,6 +75,9 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
       <div className="apb__main">
         <div className="apb__pill" style={{ background: color }}>{label}</div>
         <div className="apb__model">{model}</div>
+        {config.cliEfforts?.[provider] && (
+          <div className="apb__badge">effort: {config.cliEfforts[provider]}</div>
+        )}
         {confidentialityMode && (
           <div className="apb__badge apb__badge--conf">Confidentiality mode ON</div>
         )}
@@ -147,6 +154,21 @@ export function ActiveProviderBanner({ config }: { config: ActiveProviderConfig 
                   placeholder={`Custom model (overrides dropdown)`}
                   defaultValue=""
                 />
+              </div>
+            </div>
+          )}
+
+          {effortOptions.length > 0 && (
+            <div className="apb__form-row">
+              <label className="apb__form-label">Effort</label>
+              <div className="apb__model-combo">
+                <select name="effort" className="apb__select" defaultValue={savedEffort} key={`effort-${selectedProvider}`}>
+                  <option value="">CLI default</option>
+                  {effortOptions.map((level) => (
+                    <option key={level} value={level}>{level}</option>
+                  ))}
+                </select>
+                <span className="apb__hint">reasoning effort sent to the CLI; higher is slower and costs more</span>
               </div>
             </div>
           )}

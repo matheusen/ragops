@@ -198,6 +198,7 @@ class ProviderRouter:
                 provider_name=lowered,
                 command=self.settings.claude_code_command if lowered == "claude_code" else self.settings.codex_cli_command,
                 model_name=self.settings.claude_code_model if lowered == "claude_code" else self.settings.codex_cli_model,
+                effort=self.settings.claude_code_effort if lowered == "claude_code" else self.settings.codex_cli_effort,
                 timeout_seconds=self.settings.cli_timeout_seconds,
             )
         if lowered == "openai":
